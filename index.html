@@ -3,6 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script>
+/* GitHub Pages 只能托管静态页面、没有后端接口；访问旧链接时自动跳转到带后端的线上站 */
+(function () {
+  if (location.hostname === 'xyl123321.github.io') {
+    location.replace('https://shiyang-campus.go.altare.global/index.html' + location.search + location.hash);
+  }
+})();
+</script>
 <title>食养校园 · 大学生健康饮食推荐系统</title>
 <style>
 /* ============================================================
