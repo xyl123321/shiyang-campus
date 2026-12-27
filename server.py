@@ -25,6 +25,8 @@ PORT = int(os.environ.get("PORT") or 8765)
 HOST = os.environ.get("HOST") or ("0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
 ITERATIONS = 200_000
 ACCOUNT_RE = re.compile(r"^[0-9A-Za-z]{6,20}$")
+# 开放注册的三类角色（管理员只保留 1 个预置账号，不开放注册）
+REGISTER_ROLES = {"student": ("同学", "s"), "merchant": ("商家", "m"), "nutritionist": ("营养师", "n")}
 LOCK = threading.Lock()
 
 mimetypes.add_type("text/css", ".css")
@@ -207,8 +209,12 @@ class Handler(BaseHTTPRequestHandler):
             sid = str(data.get("student_id") or data.get("account") or "").strip()
             pwd = str(data.get("password") or "")
             pwd2 = str(data.get("confirm_password") or "")
+            role = str(data.get("role") or "student").strip()
+            if role not in REGISTER_ROLES:
+                self.send_json(400, {"ok": False, "error": "仅支持注册学生、商家或营养师账号，管理员不开放注册"})
+                return
             if not ACCOUNT_RE.match(sid):
-                self.send_json(400, {"ok": False, "error": "学号需为 6~20 位数字或字母"})
+                self.send_json(400, {"ok": False, "error": "账号需为 6~20 位数字或字母"})
                 return
             if len(pwd) < 6 or len(pwd) > 64:
                 self.send_json(400, {"ok": False, "error": "密码长度需为 6~64 位"})
@@ -220,13 +226,14 @@ class Handler(BaseHTTPRequestHandler):
                 conn = get_conn()
                 try:
                     if conn.execute("SELECT id FROM users WHERE account=?", (sid,)).fetchone():
-                        self.send_json(409, {"ok": False, "error": "该学号已注册，请直接登录"})
+                        self.send_json(409, {"ok": False, "error": "该账号已注册，请直接登录"})
                         return
-                    uid = "s" + secrets.token_hex(6)
-                    name = "同学" + sid[-4:]
+                    name_prefix, id_prefix = REGISTER_ROLES[role]
+                    uid = id_prefix + secrets.token_hex(6)
+                    name = name_prefix + sid[-4:]
                     conn.execute(
                         "INSERT INTO users (id,account,name,role,status,pwd_hash,created_at) VALUES (?,?,?,?,?,?,?)",
-                        (uid, sid, name, "student", "正常", hash_password(pwd), now_str()),
+                        (uid, sid, name, role, "正常", hash_password(pwd), now_str()),
                     )
                     conn.commit()
                     row = conn.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()

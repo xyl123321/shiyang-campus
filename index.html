@@ -1631,6 +1631,7 @@ const TOKEN_KEY = 'dnrs_auth_token';
 const DEFAULT_REVIEW_POLICY = { autoPass:true, sampleRate:10, enableHighRisk:true, highRiskAllergens:['花生','海鲜','坚果'], targetDeviation:400 };
 let AUTH_MODE = 'login';
 let AUTH_ONLINE = false;
+let REG_ROLE = 'student';
 let DB = loadDB();
 const UI = { cat:'全部', tag:'全部', search:'', sort:'推荐', nutriSearch:'', orderFilter:'全部', dishFilter:'全部', canteen:'全部', recoMeal:'全部', recoCanteen:'全部', planDay:'', ledgerDay:'', checkinDate:'', photoData:'', editPhotoData:'', myOrderStatus:'全部', myOrderSearch:'', myOrderOpen:'', delivery:'食堂自取', co:{} };
 const ROLE_LABEL = { student:'学生端', merchant:'商家端', nutritionist:'营养师端', admin:'管理端' };
@@ -1645,11 +1646,29 @@ const ORDER_FLOW = ['已下单','制作中','待取餐','已完成'];
 const STATUS_CLS = { '已上架':'','已发布':'','正常':'','已完成':'','已通过':'','待审核':'warn','草案':'warn','制作中':'info','待取餐':'warn','待审批':'warn','已驳回':'bad','已下架':'gray','已停用':'gray','已取消':'gray' };
 
 function clone(o){ return JSON.parse(JSON.stringify(o)); }
-function loadDB(){ try{ const raw=localStorage.getItem(KEY); if(raw){ const d=JSON.parse(raw); if(d&&d.users){ d.users.forEach(u=>{ delete u.pwd; }); const have=new Set((d.dishes||[]).map(x=>x.id)); (SEED.dishes||[]).forEach(x=>{ if(!have.has(x.id)) (d.dishes=d.dishes||[]).push(clone(x)); }); (d.dishes||[]).forEach(x=>{ if(!x.canteens||!x.canteens.length) x.canteens=(typeof DISH_CANTEENS!=='undefined'&&DISH_CANTEENS[x.id])||[x.shop||'未指定']; }); if(!(d.orders||[]).some(o=>o.id==='DNDEMO00001')) (d.orders=d.orders||[]).unshift(clone(SEED.orders.find(o=>o.id==='DNDEMO00001')));
+function pwdDigest(pwd, account){
+  /* 离线单文件演示：localStorage 只保存账号绑定的口令摘要，不落明文；正式认证走服务端 PBKDF2-SHA256 */
+  const s = String(account) + '|' + String(pwd) + '|shiyang-campus';
+  let a = 2166136261 >>> 0, b = 5381 >>> 0;
+  for (let i = 0; i < s.length; i++) { a ^= s.charCodeAt(i); a = Math.imul(a, 16777619) >>> 0; }
+  for (let i = s.length - 1; i >= 0; i--) { b = (Math.imul(b, 33) ^ s.charCodeAt(i)) >>> 0; }
+  return 'fnv1a$' + a.toString(16).padStart(8, '0') + '$' + b.toString(16).padStart(8, '0');
+}
+function ensureDemoAuth(d){
+  const demoIds = { u1:1, u2:1, m1:1, n1:1, a1:1 };
+  (d.users || []).forEach(u => {
+    delete u.pwd;
+    if (demoIds[u.id] && !u.pw) u.pw = pwdDigest('123456', u.account);
+    if (u.id === 'a1') u.role = 'admin';               /* 管理员只保留 admin01 一个账号 */
+    else if (u.role === 'admin') u.role = 'student';
+  });
+  return d;
+}
+function loadDB(){ try{ const raw=localStorage.getItem(KEY); if(raw){ const d=JSON.parse(raw); if(d&&d.users){ ensureDemoAuth(d); const have=new Set((d.dishes||[]).map(x=>x.id)); (SEED.dishes||[]).forEach(x=>{ if(!have.has(x.id)) (d.dishes=d.dishes||[]).push(clone(x)); }); (d.dishes||[]).forEach(x=>{ if(!x.canteens||!x.canteens.length) x.canteens=(typeof DISH_CANTEENS!=='undefined'&&DISH_CANTEENS[x.id])||[x.shop||'未指定']; }); if(!(d.orders||[]).some(o=>o.id==='DNDEMO00001')) (d.orders=d.orders||[]).unshift(clone(SEED.orders.find(o=>o.id==='DNDEMO00001')));
 Object.values(d.plans||{}).forEach(pl=>{ if(!pl.reviewLevel){ pl.reviewLevel='L0_自动通过'; pl.approver=pl.approver||'系统自动核验'; pl.reviewReasons=pl.reviewReasons||['常规低风险 · 规则核验通过']; } if(!pl.round) pl.round=1;
   if(!pl.check) pl.check={result:'通过',points:['已按健康档案与忌口规则完成核对'],time:pl.createdAt,dishes:21,unique:0}; });
   d.config.reviewPolicy=Object.assign({},DEFAULT_REVIEW_POLICY,d.config.reviewPolicy||{});
- return d; } } }catch(e){} const fresh=clone(SEED); fresh.config.reviewPolicy=Object.assign({},DEFAULT_REVIEW_POLICY); return fresh; }
+ return d; } } }catch(e){} const fresh=clone(SEED); fresh.config.reviewPolicy=Object.assign({},DEFAULT_REVIEW_POLICY); return ensureDemoAuth(fresh); }
 function saveDB(){ localStorage.setItem(KEY, JSON.stringify(DB)); }
 function getToken(){ return localStorage.getItem(TOKEN_KEY) || ''; }
 function setToken(t){ if(t) localStorage.setItem(TOKEN_KEY,t); else localStorage.removeItem(TOKEN_KEY); }
@@ -1928,22 +1947,32 @@ function syncUserToLocal(u){
 function renderLogin(){
   const demos=[['student','🎓','学生','202406120135'],['merchant','🏪','商家','merchant02'],['nutritionist','🥗','营养师','nutritionist01'],['admin','⚙️','管理员','admin01']];
   const isReg=AUTH_MODE==='register';
+  const REG_META = {
+    student: ['学号', '请输入 6~20 位学号', '🎓', '学生'],
+    merchant: ['商家账号', '请输入 6~20 位商家账号', '🏪', '商家'],
+    nutritionist: ['营养师账号', '请输入 6~20 位营养师账号', '🥗', '营养师']
+  };
+  const regRole = REG_META[REG_ROLE] ? REG_ROLE : 'student';
+  const regMeta = REG_META[regRole];
+  const regRoles = ['student', 'merchant', 'nutritionist'].map(r => '<button type="button" class="chip' + (regRole === r ? ' on' : '') + '" data-act="reg-role" data-role="' + r + '">' + REG_META[r][2] + ' ' + REG_META[r][3] + '</button>').join('');
   const form=isReg
-    ? '<h2>注册学生账号</h2><div class="sub">合理搭配每一餐，让营养陪伴你的校园生活</div>'+
+    ? '<h2>注册账号</h2><div class="sub">学生 / 商家 / 营养师均可注册；管理员仅保留 1 个预设账号</div>'+
       '<form onsubmit="return false">'+
-      '<div class="field"><label>学号</label><input id="reg-sid" class="input" placeholder="请输入 6~20 位学号" maxlength="20" autocomplete="username"></div>'+
+      '<div class="field"><label>注册身份</label><div style="display:flex;flex-wrap:wrap;gap:8px">'+regRoles+'</div></div>'+
+      '<div class="field"><label id="reg-account-label">'+regMeta[0]+'</label><input id="reg-sid" class="input" placeholder="'+regMeta[1]+'" maxlength="20" autocomplete="username"></div>'+
       '<div class="field"><label>密码</label><input id="reg-pwd" class="input" type="password" placeholder="至少 6 位密码" maxlength="64" autocomplete="new-password"></div>'+
       '<div class="field"><label>再次输入密码</label><input id="reg-pwd2" class="input" type="password" placeholder="请再次输入密码" maxlength="64" autocomplete="new-password"></div>'+
       '<div id="auth-error-box"></div><button class="btn block" data-act="register">注 册 并 登 录</button></form>'+
-      '<div class="auth-link">已有账号？<a href="javascript:void(0)" data-act="auth-tab" data-mode="login">返回登录</a></div>'
+      '<div class="auth-link">已有账号？<a href="javascript:void(0)" data-act="auth-tab" data-mode="login">返回登录</a></div>'+
+      '<div class="login-tip">管理员 admin01 不开放注册，统一用账号密码登录</div>'
     : '<h2>登录系统</h2><div class="sub">均衡膳食、吃出好状态，从今天的一餐开始</div>'+
       '<form onsubmit="return false">'+
-      '<div class="field"><label>账号</label><input id="login-account" class="input" value="'+esc((DB.users.find(x=>x.id===DEMO.student)||{}).account||'202406120135')+'" placeholder="学号或工号" autocomplete="username"></div>'+
+      '<div class="field"><label>账号</label><input id="login-account" class="input" value="'+esc((DB.users.find(x=>x.id===DEMO.student)||{}).account||'202406120135')+'" placeholder="学号 / 商家 / 营养师 / 管理员账号" autocomplete="username"></div>'+
       '<div class="field"><label>密码</label><input id="login-pwd" class="input" type="password" value="'+ (AUTH_ONLINE?'123456':'') +'" placeholder="请输入密码" autocomplete="current-password"></div>'+
       '<div id="auth-error-box"></div><button class="btn block" data-act="login">登 录</button></form>'+
       '<div class="auth-link">还没有账号？<a href="javascript:void(0)" data-act="auth-tab" data-mode="register">立即注册</a></div>'+
       '<div class="demo-grid">'+demos.map(d=>'<button class="demo-btn" data-act="demo" data-role="'+d[0]+'"><b>'+d[1]+' '+d[2]+'</b><span>'+d[3]+'</span></button>').join('')+'</div>'+
-      '<div class="login-tip">默认演示密码 123456 · 登录后开启专属健康饮食推荐</div>';
+      '<div class="login-tip">演示账号密码均为 123456 · 学生 / 商家 / 营养师可注册，管理员固定 admin01</div>';
   getEl().innerHTML='<div class="login-wrap"><div class="login-hero"><div class="brand">🌿 食养校园</div><h1>吃得明白，<br>活得健康。</h1><p>面向大学生的健康饮食推荐系统：建立健康档案，智能匹配菜品，查询营养、生成食谱、记录打卡并完成校园订餐。</p><div class="hero-points"><div class="hero-point"><b>档案 → 推荐</b><span>依据身体数据与偏好智能匹配</span></div><div class="hero-point"><b>查询 → 食谱</b><span>营养透明，每周均衡搭配</span></div><div class="hero-point"><b>打卡 → 订餐</b><span>记录摄入，一键下单取餐</span></div><div class="hero-point"><b>四方协同</b><span>学生 / 商家 / 营养师 / 管理员</span></div></div></div><div class="login-panel"><div class="login-box"><div class="auth-tabs"><button class="auth-tab '+(isReg?'':'on')+'" data-act="auth-tab" data-mode="login">登录</button><button class="auth-tab '+(isReg?'on':'')+'" data-act="auth-tab" data-mode="register">注册</button></div>'+form+'</div></div></div>';
 }
 function doLogin(account,pwd){
@@ -1958,26 +1987,45 @@ function doLogin(account,pwd){
     });
     return;
   }
-  const u=DB.users.find(x=>x.account===account&&(x.pwd===pwd||(account==='202406120135'&&pwd==='123456')));
+  const u=DB.users.find(x=>x.account===account&&(x.pw===pwdDigest(pwd,account)||(account==='202406120135'&&pwd==='123456')));
   if(!u){ showAuthError('账号或密码不正确，请重新输入',['login-account','login-pwd']); return; }
   if(u.status==='已停用'){ showAuthError('该账号已停用，请联系管理员',['login-account']); return; }
   clearAuthError(); DB.currentUserId=u.id; saveDB(); location.hash='#/'+u.role+'/'+NAV[u.role][0][0]; render();
   toast('欢迎回来，'+u.name,'ok');
 }
 function doRegister(){
+  const role=REG_ROLE||'student';
   const sid=val('reg-sid').trim(), pwd=val('reg-pwd'), pwd2=val('reg-pwd2');
-  if(!/^[0-9A-Za-z]{6,20}$/.test(sid)){ showAuthError('学号需为 6~20 位数字或字母',['reg-sid']); return; }
+  if(!['student','merchant','nutritionist'].includes(role)){ showAuthError('仅支持注册学生、商家或营养师账号',['reg-sid']); return; }
+  const isStudent=role==='student';
+  if(!/^[0-9A-Za-z]{6,20}$/.test(sid)){ showAuthError((isStudent?'学号':'账号')+'需为 6~20 位数字或字母',['reg-sid']); return; }
   if(pwd.length<6){ showAuthError('密码至少需要 6 位',['reg-pwd']); return; }
+  if(pwd.length>64){ showAuthError('密码最多 64 位',['reg-pwd']); return; }
   if(pwd!==pwd2){ showAuthError('两次输入的密码不一致，请重新确认',['reg-pwd2']); return; }
-  if(!AUTH_ONLINE){ showAuthError('注册需要数据库服务，请运行 server.py 后通过 http://127.0.0.1:8765 打开'); return; }
-  api('/api/register',{student_id:sid,password:pwd,confirm_password:pwd2}).then(r=>{
-    if(!r.data.ok){ showAuthError(r.data.error||'注册失败',['reg-sid']); return; }
-    clearAuthError(); setToken(r.data.token);
-    const u=syncUserToLocal(r.data.user);
-    DB.currentUserId=u.id; saveDB(); AUTH_MODE='login';
-    location.hash='#/'+u.role+'/'+NAV[u.role][0][0]; render();
-    toast('注册成功，欢迎加入，'+u.name,'ok');
-  });
+  clearAuthError();
+  if(AUTH_ONLINE){
+    api('/api/register',{student_id:sid,password:pwd,confirm_password:pwd2,role:role}).then(r=>{
+      if(!r.data.ok){ showAuthError(r.data.error||'注册失败',['reg-sid']); return; }
+      clearAuthError(); setToken(r.data.token);
+      const u=syncUserToLocal(r.data.user);
+      DB.currentUserId=u.id; saveDB(); AUTH_MODE='login';
+      location.hash='#/'+u.role+'/'+NAV[u.role][0][0]; render();
+      toast('注册成功，欢迎加入，'+u.name,'ok');
+    });
+    return;
+  }
+  /* 离线单文件演示：学生 / 商家 / 营养师同样可注册并登录（数据仅保存在本机 localStorage） */
+  if(DB.users.some(x=>x.account===sid)){ showAuthError('该账号已注册，请直接登录',['reg-sid']); return; }
+  const prefix={student:'s',merchant:'m',nutritionist:'n'}[role];
+  const namePrefix={student:'同学',merchant:'商家',nutritionist:'营养师'}[role];
+  const nu={ id:uid(prefix), name:namePrefix+sid.slice(-4), account:sid, role:role, status:'正常', pw:pwdDigest(pwd,sid) };
+  if(role==='student'){
+    nu.profile={ gender:'女', age:20, height:165, weight:56, activity:1.375, goal:'保持',
+      target:1800, prefs:[], avoid:[], allergy:[], notify:true };
+  }
+  DB.users.push(nu); DB.currentUserId=nu.id; saveDB(); AUTH_MODE='login';
+  location.hash='#/'+nu.role+'/'+NAV[nu.role][0][0]; render();
+  toast('注册成功，欢迎加入，'+nu.name,'ok');
 }
 
 /* ================= 路由与外壳 ================= */
@@ -2029,7 +2077,7 @@ function render(){
   const navs=NAV[role];
   const unread=DB.messages.filter(m=>m.userId===u.id&&!m.read).length;
   const topnav=renderTopNav(role,page,unread);
-  const topbar='<header class="topbar"><div class="logo">食养校园</div><span class="divider"></span><span class="env">大学生健康饮食推荐系统 · 演示环境</span><span class="spacer"></span><div class="role-switch">'+Object.keys(ROLE_LABEL).map(r=>'<button class="'+(r===role?'on':'')+'" data-act="switch-role" data-role="'+r+'">'+ROLE_LABEL[r].replace('端','')+'</button>').join('')+'</div><div class="user-chip"><div class="avatar">'+esc(u.name.slice(0,1))+'</div><div class="user-meta"><b>'+esc(u.name)+'</b><span>'+ROLE_LABEL[u.role]+'</span></div><button class="icon-btn" data-act="logout">退出</button></div></header>';
+  const topbar='<header class="topbar"><div class="logo">食养校园</div><span class="divider"></span><span class="env">大学生健康饮食推荐系统 · 演示环境</span><span class="spacer"></span><div class="user-chip"><div class="avatar">'+esc(u.name.slice(0,1))+'</div><div class="user-meta"><b>'+esc(u.name)+'</b><span>'+ROLE_LABEL[u.role]+'</span></div><button class="icon-btn" data-act="logout">退出</button></div></header>';
   let body='';
   try{ body = role==='student'?studentPage(page) : role==='merchant'?merchantPage(page) : role==='nutritionist'?nutritionistPage(page) : adminPage(page); }
   catch(err){ body='<div class="notice bad">页面渲染异常：'+esc(err.message)+'</div>'; }
@@ -2649,8 +2697,8 @@ function adminPage(page){
         dishTable(DB.dishes.filter(d=>UI.dishFilter==='全部'||d.status===UI.dishFilter),'admin');
     case 'userAdmin':
       return head('用户管理','管理账号角色与启用状态')+
-        '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>姓名</th><th>账号</th><th>角色</th><th>状态</th><th>操作</th></tr></thead><tbody>'+DB.users.map(x=>'<tr><td><b>'+esc(x.name)+'</b></td><td>'+esc(x.account)+'</td><td><select class="input" style="width:130px;padding:6px 8px" data-act="user-role" data-id="'+x.id+'">'+Object.keys(ROLE_LABEL).map(r=>'<option value="'+r+'" '+(x.role===r?'selected':'')+'>'+ROLE_LABEL[r]+'</option>').join('')+'</select></td><td>'+statusTag(x.status)+'</td><td><button class="btn gray sm" data-act="user-toggle" data-id="'+x.id+'">'+(x.status==='正常'?'停用':'启用')+'</button></td></tr>').join('')+'</tbody></table></div></div>'+
-        '<div class="notice warn" style="margin-top:14px">修改当前登录用户角色后，将自动跳转到对应角色首页。</div>';
+        '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>姓名</th><th>账号</th><th>角色</th><th>状态</th><th>操作</th></tr></thead><tbody>'+DB.users.map(x=>'<tr><td><b>'+esc(x.name)+'</b></td><td>'+esc(x.account)+'</td><td><select class="input" style="width:130px;padding:6px 8px" data-act="user-role" data-id="'+x.id+'"'+(x.role==='admin'?' disabled title="系统仅保留一个管理员账号"':'')+'>'+Object.keys(ROLE_LABEL).filter(r=>r!=='admin'||x.role==='admin').map(r=>'<option value="'+r+'" '+(x.role===r?'selected':'')+'>'+ROLE_LABEL[r]+'</option>').join('')+'</select></td><td>'+statusTag(x.status)+'</td><td><button class="btn gray sm" data-act="user-toggle" data-id="'+x.id+'">'+(x.status==='正常'?'停用':'启用')+'</button></td></tr>').join('')+'</tbody></table></div></div>'+
+        '<div class="notice warn" style="margin-top:14px">系统仅保留 1 个管理员账号（admin01），管理员角色不可新增或变更；其余账号可在学生 / 商家 / 营养师之间调整，修改当前登录用户角色后自动跳转到对应首页。</div>';
     case 'studentArchive':{
       const ss=DB.users.filter(x=>x.role==='student');
       const filled=ss.filter(x=>x.profile&&x.profile.target).length;
@@ -2813,11 +2861,21 @@ function handle(a,el,ev){
   const id=el.dataset.id;
   switch(a){
     case 'auth-tab': AUTH_MODE=el.dataset.mode||'login'; clearAuthError(); renderLogin(); break;
+    case 'reg-role': {
+      const r=el.dataset.role; if(!['student','merchant','nutritionist'].includes(r)) break;
+      REG_ROLE=r;
+      const meta={ student:['学号','请输入 6~20 位学号'], merchant:['商家账号','请输入 6~20 位商家账号'], nutritionist:['营养师账号','请输入 6~20 位营养师账号'] }[r];
+      const lb=document.getElementById('reg-account-label'); if(lb) lb.textContent=meta[0];
+      const inp=document.getElementById('reg-sid'); if(inp) inp.placeholder=meta[1];
+      document.querySelectorAll('[data-act="reg-role"]').forEach(b=>b.classList.toggle('on', b.dataset.role===r));
+      clearAuthError();
+      break;
+    }
     case 'login': doLogin(val('login-account'),val('login-pwd')); break;
     case 'register': doRegister(); break;
     case 'demo': { const du=DB.users.find(x=>x.id===DEMO[el.dataset.role]); if(du) doLogin(du.account,'123456'); break; }
     case 'logout': { if(AUTH_ONLINE) api('/api/logout',{},'POST'); setToken(''); DB.currentUserId=null; saveDB(); AUTH_MODE='login'; location.hash=''; render(); break; }
-    case 'switch-role': { const r=el.dataset.role; DB.currentUserId=DEMO[r]; saveDB(); location.hash='#/'+r+'/'+NAV[r][0][0]; render(); toast('已切换至'+ROLE_LABEL[r],'ok'); break; }
+    case 'switch-role': { if(AUTH_ONLINE){ toast('请退出登录后使用对应角色账号登录','bad'); break; } const r=el.dataset.role; DB.currentUserId=DEMO[r]; saveDB(); location.hash='#/'+r+'/'+NAV[r][0][0]; render(); toast('已切换至'+ROLE_LABEL[r],'ok'); break; }
     case 'nav': { const role=user().role; go(role,el.dataset.page); break; }
     case 'modal-close': closeModal(); break;
     case 'mask': if(ev.target.classList.contains('mask')) closeModal(); break;
@@ -3076,6 +3134,8 @@ function handle(a,el,ev){
     /* 管理员 */
     case 'user-role': {
       const x=DB.users.find(u=>u.id===id); if(!x) break;
+      if(x.role==='admin'){ toast('系统仅保留一个管理员账号，不能修改其角色','bad'); render(); break; }
+      if(el.value==='admin'){ toast('系统仅保留一个管理员账号，不能新增管理员','bad'); render(); break; }
       x.role=el.value; log('修改用户角色',x.name+' → '+ROLE_LABEL[x.role]); saveDB(); toast('角色已更新','ok');
       if(id===DB.currentUserId){ location.hash='#/'+x.role+'/'+NAV[x.role][0][0]; render(); } else render();
       break;
