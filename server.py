@@ -27,6 +27,8 @@ ITERATIONS = 200_000
 ACCOUNT_RE = re.compile(r"^[0-9A-Za-z]{6,20}$")
 # 开放注册的四类角色（学生 / 商家 / 营养师 / 管理员均可注册并登录）
 REGISTER_ROLES = {"student": ("同学", "s"), "merchant": ("商家", "m"), "nutritionist": ("营养师", "n"), "admin": ("管理员", "a")}
+# 四个独立登录端（登录时校验账号角色是否与所选登录端一致）
+ROLE_CN = {"student": "学生端", "merchant": "商家端", "nutritionist": "营养师端", "admin": "管理端"}
 LOCK = threading.Lock()
 
 mimetypes.add_type("text/css", ".css")
@@ -251,10 +253,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/login":
             account = str(data.get("account") or "").strip()
             pwd = str(data.get("password") or "")
+            portal = str(data.get("role") or "").strip()
             with LOCK:
                 conn = get_conn()
                 try:
                     row = conn.execute("SELECT * FROM users WHERE account=?", (account,)).fetchone()
+                    if row and portal and portal in ROLE_CN and row["role"] != portal:
+                        self.send_json(403, {"ok": False, "error": "该账号属于%s，请返回选择对应登录端" % ROLE_CN.get(row["role"], row["role"])})
+                        return
                     if not row or not verify_password(pwd, row["pwd_hash"]):
                         self.send_json(401, {"ok": False, "error": "账号或密码不正确"})
                         return

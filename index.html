@@ -1423,6 +1423,38 @@ td .sub{font-size:11.5px}
 }
 
 </style>
+<style>
+/* ============================================================
+   四个独立登录端 · 入口选择 + 角色登录页
+   ============================================================ */
+.portal-box{width:100%;max-width:580px;animation:fadeUp .55s var(--ease) both}
+.portal-box h2{font-family:var(--font-serif);font-size:40px;font-weight:400;letter-spacing:1px;color:var(--deep);margin-bottom:10px}
+.portal-box .sub{color:var(--muted);font-size:13.5px;margin-bottom:28px;line-height:1.85}
+.portal-kicker{font-size:11px;letter-spacing:3px;color:var(--green-d);font-weight:700;margin-bottom:10px}
+.portal-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.portal-card{display:flex;align-items:center;gap:14px;text-align:left;border:1px solid rgba(20,80,56,.12);background:#FDFEFA;border-radius:14px;padding:18px 16px;cursor:pointer;transition:.22s var(--ease);font-family:inherit}
+.portal-card:hover{border-color:var(--green);background:#fff;transform:translateY(-3px);box-shadow:0 14px 32px rgba(14,59,43,.12)}
+.portal-card .pc-ic{flex:none;width:44px;height:44px;border-radius:12px;background:var(--green-xl);display:flex;align-items:center;justify-content:center;font-size:21px}
+.portal-card .pc-body{display:flex;flex-direction:column;min-width:0}
+.portal-card b{font-size:16px;color:var(--deep);font-weight:700;margin-bottom:4px}
+.portal-card em{font-style:normal;font-size:11.5px;color:var(--muted);line-height:1.65;margin-bottom:8px}
+.portal-card i{font-style:normal;font-size:12px;color:var(--green-d);font-weight:700}
+.portal-back{margin-bottom:20px;font-size:13px}
+.portal-back a{color:var(--muted);font-weight:600;text-decoration:none;cursor:pointer}
+.portal-back a:hover{color:var(--green-d)}
+.portal-head{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+.portal-head .portal-badge{width:52px;height:52px;border-radius:14px;background:var(--green-xl);display:flex;align-items:center;justify-content:center;font-size:26px;flex:none}
+.portal-head h2{font-family:var(--font-serif);font-size:32px;font-weight:400;letter-spacing:1px;color:var(--deep);margin:0 0 5px}
+.portal-head .sub{margin:0;font-size:12.5px;color:var(--muted);line-height:1.6}
+.portal-box .auth-tabs{margin-bottom:22px}
+.portal-demo{margin-top:18px;padding:12px 14px;border:1px dashed rgba(20,80,56,.2);border-radius:10px;font-size:12.5px;color:var(--ink-2);display:flex;align-items:center;flex-wrap:wrap;gap:6px;justify-content:center;line-height:1.7}
+.portal-demo code{font-family:Consolas,Menlo,monospace;background:#F1F5F2;border-radius:5px;padding:2px 7px;color:var(--deep);font-size:12.5px}
+.portal-fill{margin-left:6px;border:1px solid rgba(20,80,56,.18);background:#fff;color:var(--green-d);border-radius:7px;padding:4px 10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
+.portal-fill:hover{border-color:var(--green);background:var(--green-xl)}
+.portal-foot{margin-top:20px;text-align:center;font-size:12px;color:var(--muted)}
+.portal-foot b{color:var(--green-d)}
+@media(max-width:980px){.portal-grid{grid-template-columns:1fr}.portal-box h2{font-size:30px}.portal-head h2{font-size:27px}}
+</style>
 </head>
 <body>
 <div id="app"></div>
@@ -1631,10 +1663,15 @@ const TOKEN_KEY = 'dnrs_auth_token';
 const DEFAULT_REVIEW_POLICY = { autoPass:true, sampleRate:10, enableHighRisk:true, highRiskAllergens:['花生','海鲜','坚果'], targetDeviation:400 };
 let AUTH_MODE = 'login';
 let AUTH_ONLINE = false;
-let REG_ROLE = 'student';
 let DB = loadDB();
 const UI = { cat:'全部', tag:'全部', search:'', sort:'推荐', nutriSearch:'', orderFilter:'全部', dishFilter:'全部', canteen:'全部', recoMeal:'全部', recoCanteen:'全部', planDay:'', ledgerDay:'', checkinDate:'', photoData:'', editPhotoData:'', myOrderStatus:'全部', myOrderSearch:'', myOrderOpen:'', delivery:'食堂自取', co:{} };
 const ROLE_LABEL = { student:'学生端', merchant:'商家端', nutritionist:'营养师端', admin:'管理端' };
+const PORTAL_META = {
+  student: { icon:'🎓', account:'202406120135', label:'学号', ph:'请输入 6~20 位学号', desc:'健康档案 · 智能推荐 · 每周食谱 · 食堂订餐' },
+  merchant: { icon:'🏪', account:'merchant02', label:'商家账号', ph:'请输入 6~20 位商家账号', desc:'菜品发布 · 订单处理 · 经营概览' },
+  nutritionist: { icon:'🥗', account:'nutritionist01', label:'营养师账号', ph:'请输入 6~20 位营养师账号', desc:'营养数据审核 · 食谱审批 · 规则配置' },
+  admin: { icon:'⚙️', account:'admin01', label:'管理员账号', ph:'请输入 6~20 位管理员账号', desc:'用户管理 · 菜品管理 · 配置与审计日志' }
+};
 const DEMO = { student:'u1', merchant:'m1', nutritionist:'n1', admin:'a1' };
 const NAV = {
   student:[['home','首页','⌂'],['archive','健康档案','◉'],['recommend','个性化推荐','★'],['dishes','菜品浏览','▦'],['nutrition','营养查询','▥'],['recipe','每周食谱','▤'],['checkin','饮食打卡','✓'],['order','购物车','🛒'],['myorders','我的订单','▤'],['messages','站内消息','✉'],['profile','个人中心','♙']],
@@ -1659,8 +1696,7 @@ function ensureDemoAuth(d){
   (d.users || []).forEach(u => {
     delete u.pwd;
     if (demoIds[u.id] && !u.pw) u.pw = pwdDigest('123456', u.account);
-    if (u.id === 'a1') u.role = 'admin';               /* 管理员只保留 admin01 一个账号 */
-    else if (u.role === 'admin') u.role = 'student';
+    if (u.id === 'a1') u.role = 'admin';               /* 预置管理员 admin01 的角色固定为 admin */
   });
   return d;
 }
@@ -1944,42 +1980,58 @@ function syncUserToLocal(u){
   delete existing.pwd;
   return existing;
 }
+function currentPortal(){
+  const m=(location.hash.match(/^#\/login\/(student|merchant|nutritionist|admin)/)||[])[1];
+  return m||'';
+}
+function portalHero(){
+  return '<div class="login-hero"><div class="brand">🌿 食养校园</div><h1>吃得明白，<br>活得健康。</h1><p>面向大学生的健康饮食推荐系统：建立健康档案，智能匹配菜品，查询营养、生成食谱、记录打卡并完成校园订餐。</p><div class="hero-points"><div class="hero-point"><b>档案 → 推荐</b><span>依据身体数据与偏好智能匹配</span></div><div class="hero-point"><b>查询 → 食谱</b><span>营养透明，每周均衡搭配</span></div><div class="hero-point"><b>打卡 → 订餐</b><span>记录摄入，一键下单取餐</span></div><div class="hero-point"><b>四个登录端</b><span>学生 / 商家 / 营养师 / 管理员</span></div></div></div>';
+}
+function renderPortalPicker(){
+  const cards=['student','merchant','nutritionist','admin'].map(r=>{
+    const m=PORTAL_META[r];
+    return '<button type="button" class="portal-card" data-act="portal" data-role="'+r+'"><span class="pc-ic">'+m.icon+'</span><span class="pc-body"><b>'+ROLE_LABEL[r]+'</b><em>'+m.desc+'</em><i>进入'+ROLE_LABEL[r]+'登录 →</i></span></button>';
+  }).join('');
+  getEl().innerHTML='<div class="login-wrap">'+portalHero()+'<div class="login-panel"><div class="portal-box">'
+    +'<div class="portal-kicker">PORTAL SELECT</div><h2>选择登录端</h2><div class="sub">四个角色对应四个独立登录端，账号与权限互不通用，请选择你的身份入口</div>'
+    +'<div class="portal-grid">'+cards+'</div>'
+    +'<div class="login-tip">每个登录端都有独立的登录与注册入口 · 登录后进入对应工作台</div>'
+    +'</div></div></div>';
+}
 function renderLogin(){
-  const demos=[['student','🎓','学生','202406120135'],['merchant','🏪','商家','merchant02'],['nutritionist','🥗','营养师','nutritionist01'],['admin','⚙️','管理员','admin01']];
+  const portal=currentPortal();
+  if(!portal){ renderPortalPicker(); return; }
+  const m=PORTAL_META[portal];
   const isReg=AUTH_MODE==='register';
-  const REG_META = {
-    student: ['学号', '请输入 6~20 位学号', '🎓', '学生'],
-    merchant: ['商家账号', '请输入 6~20 位商家账号', '🏪', '商家'],
-    nutritionist: ['营养师账号', '请输入 6~20 位营养师账号', '🥗', '营养师'],
-    admin: ['管理员账号', '请输入 6~20 位管理员账号', '⚙️', '管理员']
-  };
-  const regRole = REG_META[REG_ROLE] ? REG_ROLE : 'student';
-  const regMeta = REG_META[regRole];
-  const regRoles = ['student', 'merchant', 'nutritionist', 'admin'].map(r => '<button type="button" class="chip' + (regRole === r ? ' on' : '') + '" data-act="reg-role" data-role="' + r + '">' + REG_META[r][2] + ' ' + REG_META[r][3] + '</button>').join('');
+  const demo=(DB.users.find(x=>x.id===DEMO[portal])||{}).account||m.account;
   const form=isReg
-    ? '<h2>注册账号</h2><div class="sub">学生 / 商家 / 营养师 / 管理员均可注册，注册后直接登录</div>'+
-      '<form onsubmit="return false">'+
-      '<div class="field"><label>注册身份</label><div style="display:flex;flex-wrap:wrap;gap:8px">'+regRoles+'</div></div>'+
-      '<div class="field"><label id="reg-account-label">'+regMeta[0]+'</label><input id="reg-sid" class="input" placeholder="'+regMeta[1]+'" maxlength="20" autocomplete="username"></div>'+
-      '<div class="field"><label>密码</label><input id="reg-pwd" class="input" type="password" placeholder="至少 6 位密码" maxlength="64" autocomplete="new-password"></div>'+
-      '<div class="field"><label>再次输入密码</label><input id="reg-pwd2" class="input" type="password" placeholder="请再次输入密码" maxlength="64" autocomplete="new-password"></div>'+
-      '<div id="auth-error-box"></div><button class="btn block" data-act="register">注 册 并 登 录</button></form>'+
-      '<div class="auth-link">已有账号？<a href="javascript:void(0)" data-act="auth-tab" data-mode="login">返回登录</a></div>'+
-      '<div class="login-tip">管理员同样可注册并登录，也可用预置账号 admin01 登录</div>'
-    : '<h2>登录系统</h2><div class="sub">均衡膳食、吃出好状态，从今天的一餐开始</div>'+
-      '<form onsubmit="return false">'+
-      '<div class="field"><label>账号</label><input id="login-account" class="input" value="'+esc((DB.users.find(x=>x.id===DEMO.student)||{}).account||'202406120135')+'" placeholder="学号 / 商家 / 营养师 / 管理员账号" autocomplete="username"></div>'+
-      '<div class="field"><label>密码</label><input id="login-pwd" class="input" type="password" value="'+ (AUTH_ONLINE?'123456':'') +'" placeholder="请输入密码" autocomplete="current-password"></div>'+
-      '<div id="auth-error-box"></div><button class="btn block" data-act="login">登 录</button></form>'+
-      '<div class="auth-link">还没有账号？<a href="javascript:void(0)" data-act="auth-tab" data-mode="register">立即注册</a></div>'+
-      '<div class="demo-grid">'+demos.map(d=>'<button class="demo-btn" data-act="demo" data-role="'+d[0]+'"><b>'+d[1]+' '+d[2]+'</b><span>'+d[3]+'</span></button>').join('')+'</div>'+
-      '<div class="login-tip">演示账号密码均为 123456 · 学生 / 商家 / 营养师 / 管理员均可注册并登录</div>';
-  getEl().innerHTML='<div class="login-wrap"><div class="login-hero"><div class="brand">🌿 食养校园</div><h1>吃得明白，<br>活得健康。</h1><p>面向大学生的健康饮食推荐系统：建立健康档案，智能匹配菜品，查询营养、生成食谱、记录打卡并完成校园订餐。</p><div class="hero-points"><div class="hero-point"><b>档案 → 推荐</b><span>依据身体数据与偏好智能匹配</span></div><div class="hero-point"><b>查询 → 食谱</b><span>营养透明，每周均衡搭配</span></div><div class="hero-point"><b>打卡 → 订餐</b><span>记录摄入，一键下单取餐</span></div><div class="hero-point"><b>四方协同</b><span>学生 / 商家 / 营养师 / 管理员</span></div></div></div><div class="login-panel"><div class="login-box"><div class="auth-tabs"><button class="auth-tab '+(isReg?'':'on')+'" data-act="auth-tab" data-mode="login">登录</button><button class="auth-tab '+(isReg?'on':'')+'" data-act="auth-tab" data-mode="register">注册</button></div>'+form+'</div></div></div>';
+    ? '<form onsubmit="return false">'
+      +'<div class="field"><label>'+m.label+'</label><input id="reg-sid" class="input" placeholder="'+m.ph+'" maxlength="20" autocomplete="off"></div>'
+      +'<div class="field"><label>密码</label><input id="reg-pwd" class="input" type="password" placeholder="至少 6 位密码" maxlength="64" autocomplete="new-password"></div>'
+      +'<div class="field"><label>再次输入密码</label><input id="reg-pwd2" class="input" type="password" placeholder="请再次输入密码" maxlength="64" autocomplete="new-password"></div>'
+      +'<div id="auth-error-box"></div><button class="btn block" data-act="register">注 册 并 登 录</button></form>'
+      +'<div class="auth-link">已有'+ROLE_LABEL[portal]+'账号？<a href="javascript:void(0)" data-act="auth-tab" data-mode="login">返回登录</a></div>'
+      +'<div class="portal-demo">当前注册角色：<b>'+m.icon+' '+ROLE_LABEL[portal]+'</b>，注册成功后直接进入该端工作台</div>'
+    : '<form onsubmit="return false">'
+      +'<div class="field"><label>'+m.label+'</label><input id="login-account" class="input" placeholder="'+m.ph+'" autocomplete="off"></div>'
+      +'<div class="field"><label>密码</label><input id="login-pwd" class="input" type="password" placeholder="请输入密码" autocomplete="current-password"></div>'
+      +'<div id="auth-error-box"></div><button class="btn block" data-act="login">登 录</button></form>'
+      +'<div class="auth-link">还没有'+ROLE_LABEL[portal]+'账号？<a href="javascript:void(0)" data-act="auth-tab" data-mode="register">去注册</a></div>'
+      +'<div class="portal-demo">演示账号 <code>'+esc(demo)+'</code> / <code>123456</code><button type="button" class="portal-fill" data-act="fill-demo">填入演示账号</button></div>';
+  getEl().innerHTML='<div class="login-wrap">'+portalHero()+'<div class="login-panel"><div class="portal-box">'
+    +'<div class="portal-back"><a href="javascript:void(0)" data-act="portal-back">← 返回选择登录端</a></div>'
+    +'<div class="portal-head"><span class="portal-badge">'+m.icon+'</span><div><h2>'+ROLE_LABEL[portal]+'登录</h2><div class="sub">'+m.desc+'</div></div></div>'
+    +'<div class="auth-tabs"><button class="auth-tab '+(isReg?'':'on')+'" data-act="auth-tab" data-mode="login">登录</button><button class="auth-tab '+(isReg?'on':'')+'" data-act="auth-tab" data-mode="register">注册</button></div>'
+    +'<div class="portal-form">'+form+'</div>'
+    +'<div class="portal-foot">当前登录端：<b>'+ROLE_LABEL[portal]+'</b> · 其他角色的账号不能在此端登录</div>'
+    +'</div></div></div>';
 }
 function doLogin(account,pwd){
+  const portal=currentPortal();
+  if(!portal){ renderPortalPicker(); return; }
   if(!account||!pwd){ showAuthError('请输入账号和密码',[!account?'login-account':'login-pwd']); return; }
   if(AUTH_ONLINE){
-    api('/api/login',{account,password:pwd}).then(r=>{
+    api('/api/login',{account,password:pwd,role:portal}).then(r=>{
       if(!r.data.ok){ showAuthError(r.data.error||'登录失败',['login-account','login-pwd']); return; }
       clearAuthError(); setToken(r.data.token);
       const u=syncUserToLocal(r.data.user);
@@ -1988,18 +2040,19 @@ function doLogin(account,pwd){
     });
     return;
   }
-  const u=DB.users.find(x=>x.account===account&&(x.pw===pwdDigest(pwd,account)||(account==='202406120135'&&pwd==='123456')));
-  if(!u){ showAuthError('账号或密码不正确，请重新输入',['login-account','login-pwd']); return; }
+  const u=DB.users.find(x=>x.account===account);
+  if(u && u.role!==portal){ showAuthError('该账号属于'+ROLE_LABEL[u.role]+'，请返回选择对应登录端',['login-account']); return; }
+  if(!u || u.pw!==pwdDigest(pwd,account)){ showAuthError('账号或密码不正确，请重新输入',['login-account','login-pwd']); return; }
   if(u.status==='已停用'){ showAuthError('该账号已停用，请联系管理员',['login-account']); return; }
   clearAuthError(); DB.currentUserId=u.id; saveDB(); location.hash='#/'+u.role+'/'+NAV[u.role][0][0]; render();
   toast('欢迎回来，'+u.name,'ok');
 }
 function doRegister(){
-  const role=REG_ROLE||'student';
+  const role=currentPortal();
+  if(!PORTAL_META[role]){ renderPortalPicker(); return; }
+  const m=PORTAL_META[role];
   const sid=val('reg-sid').trim(), pwd=val('reg-pwd'), pwd2=val('reg-pwd2');
-  if(!['student','merchant','nutritionist','admin'].includes(role)){ showAuthError('注册身份不正确，请重新选择',['reg-sid']); return; }
-  const isStudent=role==='student';
-  if(!/^[0-9A-Za-z]{6,20}$/.test(sid)){ showAuthError((isStudent?'学号':'账号')+'需为 6~20 位数字或字母',['reg-sid']); return; }
+  if(!/^[0-9A-Za-z]{6,20}$/.test(sid)){ showAuthError(m.label+'需为 6~20 位数字或字母',['reg-sid']); return; }
   if(pwd.length<6){ showAuthError('密码至少需要 6 位',['reg-pwd']); return; }
   if(pwd.length>64){ showAuthError('密码最多 64 位',['reg-pwd']); return; }
   if(pwd!==pwd2){ showAuthError('两次输入的密码不一致，请重新确认',['reg-pwd2']); return; }
@@ -2862,21 +2915,12 @@ function handle(a,el,ev){
   const id=el.dataset.id;
   switch(a){
     case 'auth-tab': AUTH_MODE=el.dataset.mode||'login'; clearAuthError(); renderLogin(); break;
-    case 'reg-role': {
-      const r=el.dataset.role; if(!['student','merchant','nutritionist'].includes(r)) break;
-      REG_ROLE=r;
-      const meta={ student:['学号','请输入 6~20 位学号'], merchant:['商家账号','请输入 6~20 位商家账号'], nutritionist:['营养师账号','请输入 6~20 位营养师账号'] }[r];
-      const lb=document.getElementById('reg-account-label'); if(lb) lb.textContent=meta[0];
-      const inp=document.getElementById('reg-sid'); if(inp) inp.placeholder=meta[1];
-      document.querySelectorAll('[data-act="reg-role"]').forEach(b=>b.classList.toggle('on', b.dataset.role===r));
-      clearAuthError();
-      break;
-    }
+    case 'portal': { const r=el.dataset.role; if(!PORTAL_META[r]) break; AUTH_MODE='login'; clearAuthError(); location.hash='#/login/'+r; renderLogin(); break; }
+    case 'portal-back': { AUTH_MODE='login'; clearAuthError(); location.hash='#/login'; renderLogin(); break; }
+    case 'fill-demo': { const mm=PORTAL_META[currentPortal()]; if(!mm) break; const ia=document.getElementById('login-account'), ip=document.getElementById('login-pwd'); if(ia) ia.value=mm.account; if(ip) ip.value='123456'; if(ia) ia.focus(); break; }
     case 'login': doLogin(val('login-account'),val('login-pwd')); break;
     case 'register': doRegister(); break;
-    case 'demo': { const du=DB.users.find(x=>x.id===DEMO[el.dataset.role]); if(du) doLogin(du.account,'123456'); break; }
-    case 'logout': { if(AUTH_ONLINE) api('/api/logout',{},'POST'); setToken(''); DB.currentUserId=null; saveDB(); AUTH_MODE='login'; location.hash=''; render(); break; }
-    case 'switch-role': { if(AUTH_ONLINE){ toast('请退出登录后使用对应角色账号登录','bad'); break; } const r=el.dataset.role; DB.currentUserId=DEMO[r]; saveDB(); location.hash='#/'+r+'/'+NAV[r][0][0]; render(); toast('已切换至'+ROLE_LABEL[r],'ok'); break; }
+    case 'logout': { if(AUTH_ONLINE) api('/api/logout',{},'POST'); setToken(''); DB.currentUserId=null; saveDB(); AUTH_MODE='login'; location.hash='#/login'; renderLogin(); break; }
     case 'nav': { const role=user().role; go(role,el.dataset.page); break; }
     case 'modal-close': closeModal(); break;
     case 'mask': if(ev.target.classList.contains('mask')) closeModal(); break;
@@ -3221,7 +3265,7 @@ document.addEventListener('click',e=>{
   const el=e.target.closest('[data-act]'); if(!el) return;
   const a=el.dataset.act;
   if(a==='user-role'||a==='photo-pick') return; // 下拉框/文件选择由 change 事件处理
-  if(['cat-filter','tag-filter','dish-filter','nav','switch-role','demo','dish-detail','mask'].includes(a)){ e.preventDefault(); }
+  if(['cat-filter','tag-filter','dish-filter','nav','dish-detail','mask'].includes(a)){ e.preventDefault(); }
   handle(a,el,e);
 });
 document.addEventListener('input',e=>{
@@ -3245,25 +3289,10 @@ window.addEventListener('hashchange',render);
 async function bootstrap(){
   const h=await api('/api/health');
   AUTH_ONLINE=!!(h.data && h.data.ok);
-  if(AUTH_ONLINE){
-    DB.currentUserId=null;
-    const t=getToken();
-    if(t){
-      const r=await api('/api/me');
-      if(r.data.ok && r.data.user){
-        const u=syncUserToLocal(r.data.user);
-        DB.currentUserId=u.id; saveDB();
-        if(!location.hash || location.hash.split('/')[1]!==u.role) location.hash='#/'+u.role+'/'+NAV[u.role][0][0];
-        render();
-        return;
-      }
-      setToken('');
-    }
-    renderLogin();
-    return;
-  }
-  if(!location.hash && DB.currentUserId){ location.hash='#/'+user().role+'/'+NAV[user().role][0][0]; }
-  render();
+  /* 每次打开或刷新页面都回到登录端选择（或上次所选的登录端），不自动沿用上次登录状态 */
+  setToken(''); DB.currentUserId=null; saveDB(); AUTH_MODE='login';
+  if(location.hash.indexOf('#/login')!==0) location.hash='#/login';
+  renderLogin();
 }
 bootstrap();
 
