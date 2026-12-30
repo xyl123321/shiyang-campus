@@ -19,7 +19,7 @@ const NAV = {
   admin:[['dashboard','运营看板','▤'],['dishAdmin','菜品管理','▦'],['userAdmin','用户管理','♙'],['studentArchive','学生档案','◉'],['orderStat','订单统计','📊'],['config','配置管理','⚙'],['audit','审计日志','▧']]
 };
 const ORDER_FLOW = ['已下单','制作中','待取餐','已完成'];
-const STATUS_CLS = { '已上架':'','已发布':'','正常':'','已完成':'','已通过':'','待审核':'warn','草案':'warn','制作中':'info','待取餐':'warn','待审批':'warn','待复核':'warn','已驳回':'bad','已下架':'gray','已停用':'gray','已取消':'gray' };
+const STATUS_CLS = { '已上架':'','已发布':'','正常':'','已完成':'','已通过':'','待审核':'warn','草案':'warn','制作中':'info','待取餐':'warn','待审批':'warn','已驳回':'bad','已下架':'gray','已停用':'gray','已取消':'gray' };
 
 function clone(o){ return JSON.parse(JSON.stringify(o)); }
 function pwdDigest(pwd, account){
@@ -41,17 +41,10 @@ function ensureDemoAuth(d){
   return d;
 }
 function loadDB(){ try{ const raw=localStorage.getItem(KEY); if(raw){ const d=JSON.parse(raw); if(d&&d.users){ ensureDemoAuth(d); const have=new Set((d.dishes||[]).map(x=>x.id)); (SEED.dishes||[]).forEach(x=>{ if(!have.has(x.id)) (d.dishes=d.dishes||[]).push(clone(x)); }); (d.dishes||[]).forEach(x=>{ if(!x.canteens||!x.canteens.length) x.canteens=(typeof DISH_CANTEENS!=='undefined'&&DISH_CANTEENS[x.id])||[x.shop||'未指定']; }); if(!(d.orders||[]).some(o=>o.id==='DNDEMO00001')) (d.orders=d.orders||[]).unshift(clone(SEED.orders.find(o=>o.id==='DNDEMO00001')));
-d.pendingPlans=d.pendingPlans||{};
-Object.keys(d.plans||{}).forEach(uid=>{ const pl=d.plans[uid]; if(!pl) return;
-  if(!pl.reviewLevel){ pl.reviewLevel='L0_自动通过'; pl.approver=pl.approver||'系统自动核验'; pl.reviewReasons=pl.reviewReasons||['常规低风险 · 规则核验通过']; } if(!pl.round) pl.round=1;
-  if(!pl.check) pl.check={result:'通过',points:['已按健康档案与忌口规则完成核对'],time:pl.createdAt,dishes:21,unique:0};
-  /* 旧版会把「待审批」直接写进生效食谱，迁移到待复核预览队列，避免未经营养师发布就生效 */
-  if(pl.status==='待审批'){ pl.status='待复核'; pl.approver=''; d.pendingPlans[uid]=pl; delete d.plans[uid]; }
-  else { pl.status='已通过'; pl.approver=pl.approver||'系统自动核验'; }
-});
-Object.values(d.pendingPlans||{}).forEach(pl=>{ if(pl.status!=='已驳回') pl.status='待复核'; if(!pl.round) pl.round=1; });
+Object.values(d.plans||{}).forEach(pl=>{ if(!pl.reviewLevel){ pl.reviewLevel='L0_自动通过'; pl.approver=pl.approver||'系统自动核验'; pl.reviewReasons=pl.reviewReasons||['常规低风险 · 规则核验通过']; } if(!pl.round) pl.round=1;
+  if(!pl.check) pl.check={result:'通过',points:['已按健康档案与忌口规则完成核对'],time:pl.createdAt,dishes:21,unique:0}; });
   d.config.reviewPolicy=Object.assign({},DEFAULT_REVIEW_POLICY,d.config.reviewPolicy||{});
- return d; } } }catch(e){} const fresh=clone(SEED); fresh.config.reviewPolicy=Object.assign({},DEFAULT_REVIEW_POLICY); fresh.pendingPlans={}; return ensureDemoAuth(fresh); }
+ return d; } } }catch(e){} const fresh=clone(SEED); fresh.config.reviewPolicy=Object.assign({},DEFAULT_REVIEW_POLICY); return ensureDemoAuth(fresh); }
 function saveDB(){ localStorage.setItem(KEY, JSON.stringify(DB)); }
 function getToken(){ return localStorage.getItem(TOKEN_KEY) || ''; }
 function setToken(t){ if(t) localStorage.setItem(TOKEN_KEY,t); else localStorage.removeItem(TOKEN_KEY); }
@@ -158,13 +151,13 @@ function generateWeek(u){
     });
     days.push(day);
   }
-  const plan={ id:uid('plan'), userId:u.id, range:dateStr(0)+' ~ '+dateStr(6), days, status:'待复核', createdAt:now(), approver:'', round };
+  const plan={ id:uid('plan'), userId:u.id, range:dateStr(0)+' ~ '+dateStr(6), days, status:'已通过', createdAt:now(), approver:'系统自动核验', round };
   plan.check=autoCheckPlan(plan,u);
   const decision=decideReviewLevel(plan,u);
   plan.reviewLevel=decision.level;
   plan.reviewReasons=decision.reasons;
-  plan.status='待复核';
-  plan.approver='';
+  plan.status=decision.level==='L2_人工复核'?'待审批':'已通过';
+  plan.approver=decision.level==='L2_人工复核'?'':'系统自动核验';
   plan.sampleDone=false;
   plan.check.points.push('▸ 审核分级：'+decision.label+'（'+decision.reasons.join('；')+'）');
   return plan;
@@ -186,12 +179,12 @@ function decideReviewLevel(plan,u){
     level='L1_抽检'; reasons.push('命中 '+pol.sampleRate+'% 随机抽检');
   }
   if(!reasons.length) reasons.push('常规低风险 · 规则核验全部通过');
-  const label={ L0_自动通过:'L0 常规复核', L1_抽检:'L1 抽检复核', L2_人工复核:'L2 重点复核' }[level];
+  const label={ L0_自动通过:'L0 自动生效', L1_抽检:'L1 抽检待确认', L2_人工复核:'L2 人工复核' }[level];
   return { level, label, reasons };
 }
 function reviewLevelTag(lv){
-  const m={ L0_自动通过:['L0 常规','ok'], L1_抽检:['L1 抽检','warn'], L2_人工复核:['L2 重点复核','bad'] };
-  const x=m[lv]||['L0 常规','ok']; return '<span class="status '+x[1]+'">'+x[0]+'</span>';
+  const m={ L0_自动通过:['L0 自动生效','ok'], L1_抽检:['L1 抽检','warn'], L2_人工复核:['L2 人工复核','bad'] };
+  const x=m[lv]||['L0 自动生效','ok']; return '<span class="status '+x[1]+'">'+x[0]+'</span>';
 }
 /* 周食谱规则核验：安全、配额、丰富度三大维度，通过即落实 */
 function autoCheckPlan(plan,u){
@@ -217,23 +210,14 @@ function autoCheckPlan(plan,u){
   pts.push('✓ 菜品丰富度：共 '+uniq+' 道不同菜品'+(uniq>=7?'，满足轮换多样性':'，建议补充菜品'));
   return { result:unsafe===0&&empty===0?'通过':'需调整', points:pts, time:now(), dishes:ids.length, unique:uniq };
 }
-/* 统一的「换一套食谱」入口：轮次递增 → 生成候选预览草稿 → 进入营养师复核队列（不覆盖已发布生效食谱） */
+/* 统一的「换一套食谱」入口：轮次递增 → 重新生成 → 规则重新核验 */
 function regeneratePlan(u){
   u.profile=u.profile||{};
   u.profile.planRound=(+u.profile.planRound||0)+1;
-  const draft=generateWeek(u);
-  draft.status='待复核'; draft.approver=''; draft.sampleDone=false; draft.publishedAt='';
-  DB.pendingPlans=DB.pendingPlans||{};
-  DB.pendingPlans[u.id]=draft;
-  return draft;
+  const plan=generateWeek(u);
+  DB.plans[u.id]=plan;
+  return plan;
 }
-/* 营养师复核通过并发布：候选预览正式成为学生当前生效食谱（每日食谱随之更换） */
-function publishPlanDraft(draft,approverName){
-  draft.status='已通过'; draft.approver=approverName; draft.publishedAt=now(); draft.sampleDone=true;
-  DB.plans[draft.userId]=draft;
-  if(DB.pendingPlans && DB.pendingPlans[draft.userId] && DB.pendingPlans[draft.userId].id===draft.id) delete DB.pendingPlans[draft.userId];
-}
-function pendingPlanOf(userId){ return (DB.pendingPlans||{})[userId] || null; }
 
 function dishById(id){ return DB.dishes.find(d=>d.id===id); }
 function cartOf(uid_){ if(!DB.carts[uid_]) DB.carts[uid_]=[]; return DB.carts[uid_]; }
@@ -342,13 +326,14 @@ function renderLogin(){
   const REG_META = {
     student: ['学号', '请输入 6~20 位学号', '🎓', '学生'],
     merchant: ['商家账号', '请输入 6~20 位商家账号', '🏪', '商家'],
-    nutritionist: ['营养师账号', '请输入 6~20 位营养师账号', '🥗', '营养师']
+    nutritionist: ['营养师账号', '请输入 6~20 位营养师账号', '🥗', '营养师'],
+    admin: ['管理员账号', '请输入 6~20 位管理员账号', '⚙️', '管理员']
   };
   const regRole = REG_META[REG_ROLE] ? REG_ROLE : 'student';
   const regMeta = REG_META[regRole];
-  const regRoles = ['student', 'merchant', 'nutritionist'].map(r => '<button type="button" class="chip' + (regRole === r ? ' on' : '') + '" data-act="reg-role" data-role="' + r + '">' + REG_META[r][2] + ' ' + REG_META[r][3] + '</button>').join('');
+  const regRoles = ['student', 'merchant', 'nutritionist', 'admin'].map(r => '<button type="button" class="chip' + (regRole === r ? ' on' : '') + '" data-act="reg-role" data-role="' + r + '">' + REG_META[r][2] + ' ' + REG_META[r][3] + '</button>').join('');
   const form=isReg
-    ? '<h2>注册账号</h2><div class="sub">学生 / 商家 / 营养师均可注册；管理员仅保留 1 个预设账号</div>'+
+    ? '<h2>注册账号</h2><div class="sub">学生 / 商家 / 营养师 / 管理员均可注册，注册后直接登录</div>'+
       '<form onsubmit="return false">'+
       '<div class="field"><label>注册身份</label><div style="display:flex;flex-wrap:wrap;gap:8px">'+regRoles+'</div></div>'+
       '<div class="field"><label id="reg-account-label">'+regMeta[0]+'</label><input id="reg-sid" class="input" placeholder="'+regMeta[1]+'" maxlength="20" autocomplete="username"></div>'+
@@ -356,7 +341,7 @@ function renderLogin(){
       '<div class="field"><label>再次输入密码</label><input id="reg-pwd2" class="input" type="password" placeholder="请再次输入密码" maxlength="64" autocomplete="new-password"></div>'+
       '<div id="auth-error-box"></div><button class="btn block" data-act="register">注 册 并 登 录</button></form>'+
       '<div class="auth-link">已有账号？<a href="javascript:void(0)" data-act="auth-tab" data-mode="login">返回登录</a></div>'+
-      '<div class="login-tip">管理员 admin01 不开放注册，统一用账号密码登录</div>'
+      '<div class="login-tip">管理员同样可注册并登录，也可用预置账号 admin01 登录</div>'
     : '<h2>登录系统</h2><div class="sub">均衡膳食、吃出好状态，从今天的一餐开始</div>'+
       '<form onsubmit="return false">'+
       '<div class="field"><label>账号</label><input id="login-account" class="input" value="'+esc((DB.users.find(x=>x.id===DEMO.student)||{}).account||'202406120135')+'" placeholder="学号 / 商家 / 营养师 / 管理员账号" autocomplete="username"></div>'+
@@ -364,7 +349,7 @@ function renderLogin(){
       '<div id="auth-error-box"></div><button class="btn block" data-act="login">登 录</button></form>'+
       '<div class="auth-link">还没有账号？<a href="javascript:void(0)" data-act="auth-tab" data-mode="register">立即注册</a></div>'+
       '<div class="demo-grid">'+demos.map(d=>'<button class="demo-btn" data-act="demo" data-role="'+d[0]+'"><b>'+d[1]+' '+d[2]+'</b><span>'+d[3]+'</span></button>').join('')+'</div>'+
-      '<div class="login-tip">演示账号密码均为 123456 · 学生 / 商家 / 营养师可注册，管理员固定 admin01</div>';
+      '<div class="login-tip">演示账号密码均为 123456 · 学生 / 商家 / 营养师 / 管理员均可注册并登录</div>';
   getEl().innerHTML='<div class="login-wrap"><div class="login-hero"><div class="brand">🌿 食养校园</div><h1>吃得明白，<br>活得健康。</h1><p>面向大学生的健康饮食推荐系统：建立健康档案，智能匹配菜品，查询营养、生成食谱、记录打卡并完成校园订餐。</p><div class="hero-points"><div class="hero-point"><b>档案 → 推荐</b><span>依据身体数据与偏好智能匹配</span></div><div class="hero-point"><b>查询 → 食谱</b><span>营养透明，每周均衡搭配</span></div><div class="hero-point"><b>打卡 → 订餐</b><span>记录摄入，一键下单取餐</span></div><div class="hero-point"><b>四方协同</b><span>学生 / 商家 / 营养师 / 管理员</span></div></div></div><div class="login-panel"><div class="login-box"><div class="auth-tabs"><button class="auth-tab '+(isReg?'':'on')+'" data-act="auth-tab" data-mode="login">登录</button><button class="auth-tab '+(isReg?'on':'')+'" data-act="auth-tab" data-mode="register">注册</button></div>'+form+'</div></div></div>';
 }
 function doLogin(account,pwd){
@@ -388,7 +373,7 @@ function doLogin(account,pwd){
 function doRegister(){
   const role=REG_ROLE||'student';
   const sid=val('reg-sid').trim(), pwd=val('reg-pwd'), pwd2=val('reg-pwd2');
-  if(!['student','merchant','nutritionist'].includes(role)){ showAuthError('仅支持注册学生、商家或营养师账号',['reg-sid']); return; }
+  if(!['student','merchant','nutritionist','admin'].includes(role)){ showAuthError('注册身份不正确，请重新选择',['reg-sid']); return; }
   const isStudent=role==='student';
   if(!/^[0-9A-Za-z]{6,20}$/.test(sid)){ showAuthError((isStudent?'学号':'账号')+'需为 6~20 位数字或字母',['reg-sid']); return; }
   if(pwd.length<6){ showAuthError('密码至少需要 6 位',['reg-pwd']); return; }
@@ -406,10 +391,10 @@ function doRegister(){
     });
     return;
   }
-  /* 离线单文件演示：学生 / 商家 / 营养师同样可注册并登录（数据仅保存在本机 localStorage） */
+  /* 离线单文件演示：四种角色同样可注册并登录（数据仅保存在本机 localStorage） */
   if(DB.users.some(x=>x.account===sid)){ showAuthError('该账号已注册，请直接登录',['reg-sid']); return; }
-  const prefix={student:'s',merchant:'m',nutritionist:'n'}[role];
-  const namePrefix={student:'同学',merchant:'商家',nutritionist:'营养师'}[role];
+  const prefix={student:'s',merchant:'m',nutritionist:'n',admin:'a'}[role];
+  const namePrefix={student:'同学',merchant:'商家',nutritionist:'营养师',admin:'管理员'}[role];
   const nu={ id:uid(prefix), name:namePrefix+sid.slice(-4), account:sid, role:role, status:'正常', pw:pwdDigest(pwd,sid) };
   if(role==='student'){
     nu.profile={ gender:'女', age:20, height:165, weight:56, activity:1.375, goal:'保持',
@@ -663,14 +648,7 @@ function studentPage(page){
     }
     case 'recipe':{
       const plan=DB.plans[u.id];
-      const draft=pendingPlanOf(u.id);
-      const previewBanner=draft
-        ? '<div class="card" style="margin-bottom:16px;border-left:4px solid var(--orange);background:linear-gradient(115deg,#FFF9F1,#FFFDF9)"><div class="card-h"><h3>👀 新食谱预览 · 等待营养师复核</h3><span class="canteen-count">'+reviewLevelTag(draft.reviewLevel)+' · 第 '+(draft.round||1)+' 套</span></div>'+
-          '<div style="font-size:13px;line-height:1.8;color:var(--ink-2)">你于 '+esc(draft.createdAt)+' 生成了一套新食谱（'+esc(draft.range)+'），目前仅作<b>预览</b>，<b>尚未生效</b>。下方展示的仍是你当前已发布的食谱，每日食谱也不会改变；须经营养师复核通过并发布后，新食谱才会正式替换。</div>'+
-          '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="plan-preview">查看新食谱预览</button><button class="btn gray sm" data-act="gen-week">↻ 再换一套预览</button><button class="btn r sm" data-act="plan-cancel">取消更换食谱</button></div></div>'
-        : '';
-      if(!plan) return head('每周食谱','系统按营养配额生成的七日三餐搭配','<button class="btn" data-act="gen-week">↻ 换一套食谱</button>')+previewBanner+
-        '<div class="card plan-empty"><div class="empty"><div class="e-ic">▦</div><b>'+(draft?'新食谱预览待营养师发布':'还没有属于你的周食谱')+'</b><p>'+(draft?'你已生成一套新食谱预览，营养师复核通过并发布后即成为你的每周食谱与每日食谱；若不想更换可点「取消更换食谱」。':'系统将依据健康档案、忌口规则与三餐热量配额，生成七日均衡搭配预览，经营养师复核发布后生效。')+'</p><div style="margin-top:18px;display:flex;gap:8px;flex-wrap:wrap;justify-content:center">'+(draft?'<button class="btn" data-act="plan-preview">查看新食谱预览</button><button class="btn r" data-act="plan-cancel">取消更换食谱</button>':'<button class="btn" data-act="gen-week">一键生成每周食谱</button>')+'</div></div></div>';
+      if(!plan) return head('每周食谱','系统按营养配额生成的七日三餐搭配')+'<div class="card plan-empty"><div class="empty"><div class="e-ic">▦</div><b>还没有属于你的周食谱</b><p>系统将依据健康档案、忌口规则与三餐热量配额，生成七日均衡搭配。</p><div style="margin-top:18px"><button class="btn" data-act="gen-week">一键生成每周食谱</button></div></div></div>';
       const dayNames=['周一','周二','周三','周四','周五','周六','周日'];
       const meals=['早餐','午餐','晚餐'], conf=DB.config;
       const target=(u.profile||{}).target||conf.defaultTarget;
@@ -683,7 +661,7 @@ function studentPage(page){
       if(UI.planDay==='') UI.planDay='0';
       const sel=Math.max(0,Math.min(6,+UI.planDay)), selDay=plan.days[sel];
       const stats='<div class="grid g4 plan-stats">'+statCard('日均热量',avg+'<span style="font-size:13px;color:var(--muted)"> kcal</span>','目标 '+target+' kcal / 天','🔥')+statCard('菜品丰富度',uniq+'<span style="font-size:13px;color:var(--muted)"> 道</span>','本周共 '+all.length+' 餐次','🍽️')+statCard('覆盖食堂',cts.size+'<span style="font-size:13px;color:var(--muted)"> 个</span>','跨食堂可选餐','🏫')+statCard('配额达标',fit+'<span style="font-size:13px;color:var(--muted)"> / 7 天</span>','日热量偏差 ≤ 15%','✓')+'</div>';
-      const flowSteps=[['生成食谱预览','done'],['营养师复核'+(draft?'（进行中）':''),draft?'now':'done'],['复核通过并发布生效',draft?'':'done']];
+      const flowSteps=[['生成食谱','done'],['营养规则核验','done'],['核验通过并落实','done']];
       const flow='<div class="plan-flow">'+flowSteps.map((s,i)=>'<div class="pf-step '+s[1]+'"><span class="pf-dot">'+(s[1]==='done'?'✓':i+1)+'</span><b>'+s[0]+'</b></div>').join('')+'</div>';
       const dayBar='<div class="plan-days">'+plan.days.map((day,i)=>'<button class="plan-day '+(i===sel?'on':'')+'" data-act="plan-day" data-i="'+i+'"><span>'+dayNames[i]+'</span><b>'+day.date.slice(5)+'</b><small>'+dayKcals[i]+' kcal</small><i style="width:'+Math.min(100,Math.round(dayKcals[i]/target*100))+'%"></i></button>').join('')+'</div>';
       const mealCards='<div class="plan-meals">'+meals.map((m,mi)=>{
@@ -703,12 +681,14 @@ function studentPage(page){
       const analysisCard='<div class="card" style="margin-top:16px"><div class="card-h"><h3>详细营养分析</h3><span class="assist-badge '+(badLines?'warn':'ok')+'">'+(badLines?'⚠ '+badLines+' 项需留意':'✓ 全部核验通过')+'</span></div>'+
         '<div class="rp-analysis">'+an.lines.map(x=>'<div class="rp-line'+(x.indexOf('⚠')===0?' warn':'')+'">'+esc(x)+'</div>').join('')+'</div></div>';
       const ar=plan.check||{result:'已通过',points:['已按健康档案与忌口规则完成核对'],time:plan.createdAt};
-      const chkCard='<div class="card chk-card"><div class="card-h"><h3>营养规则核验 · '+esc(ar.result)+'并发布生效</h3><span class="canteen-count">'+reviewLevelTag(plan.reviewLevel)+' · 第 '+(plan.round||1)+' 套 · '+esc(ar.time)+'</span></div>'+
+      const pending=plan.status==='待审批';
+      const chkCard='<div class="card chk-card"><div class="card-h"><h3>营养规则核验 · '+esc(ar.result)+(pending?'（待营养师复核）':'并落实')+'</h3><span class="canteen-count">'+reviewLevelTag(plan.reviewLevel)+' · 第 '+(plan.round||1)+' 套 · '+esc(ar.time)+'</span></div>'+
+        (pending?'<div class="notice warn" style="margin-bottom:12px">⚠ 你的档案命中高风险或核验规则，本套食谱已进入营养师人工复核队列，通过后才正式生效。可点右上角「换一套食谱」重新生成。</div>':'')+
         '<div class="chk-pts">'+ar.points.map(x=>'<div class="chk-pt">'+esc(x)+'</div>').join('')+'</div>'+
-        '<div class="chk-foot">当前显示的是营养师已复核发布的生效食谱；点击「换一套食谱」会先生成新食谱预览，须经营养师复核通过并发布后，每周食谱与每日食谱才会更换。不喜欢某道菜？在「菜品浏览」点菜品右上角 ♡ 标记，个性化推荐与下次生成的食谱预览都会避开它。</div></div>';
-      return head('每周食谱',plan.range+' · 已发布生效',
+        '<div class="chk-foot">系统按规则自动核验，仅高风险与抽检食谱需营养师介入；换一套食谱会重新生成并核验。不喜欢某道菜？在「菜品浏览」点菜品右上角 ♡ 标记，个性化推荐与本周食谱都会立即避开它。</div></div>';
+      return head('每周食谱',plan.range+' · '+(pending?'待营养师复核':'已核验并落实'),
         '<button class="btn" data-act="gen-week">↻ 换一套食谱</button>')+
-        previewBanner+matrix+stats+analysisCard+flow+chkCard+
+        matrix+stats+analysisCard+flow+chkCard+
         '<div class="card plan-day-card"><div class="card-h"><h3>'+dayNames[sel]+' · '+selDay.date+' 三餐安排</h3><span class="canteen-count">当日 '+dayKcals[sel]+' kcal / 目标 '+target+' kcal</span></div>'+dayBar+mealCards+'</div>'+
         '<div class="notice info" style="margin-top:16px">食谱按早餐 '+Math.round(conf.breakfastRatio*100)+'% / 午餐 '+Math.round(conf.lunchRatio*100)+'% / 晚餐 '+Math.round(conf.dinnerRatio*100)+'% 的热量配额生成，每个餐次使用独立候选池轮换，过滤你的过敏原与忌口食材。</div>';
     }
@@ -1005,7 +985,7 @@ function planAnalysis(plan,u){
   ];
   return { lines, all, dayKcals, avg, fit, avgNut, hits, uniq, target };
 }
-function planById(id){ return Object.values(DB.plans||{}).find(p=>p.id===id)||Object.values(DB.pendingPlans||{}).find(p=>p.id===id)||DB.plans[id]; }
+function planById(id){ return Object.values(DB.plans||{}).find(p=>p.id===id)||DB.plans[id]; }
 /* 营养师食谱人工复核弹窗：完整七日食谱 + 详细营养分析 + 直接通过/驳回 */
 function reviewPlanModal(id){
   const p=planById(id); if(!p) return;
@@ -1032,68 +1012,40 @@ function reviewPlanModal(id){
     +'<div class="rp-sec-t">七日三餐明细</div>'+table;
   const foot='<button class="btn gray" data-act="modal-close">关闭</button>'
     +'<button class="btn r" data-act="plan-reject" data-id="'+p.id+'">驳回</button>'
-    +'<button class="btn" data-act="plan-pass" data-id="'+p.id+'">复核通过并发布</button>';
-  modal('食谱人工复核 · '+(st?st.name:'学生')+' · '+p.range,'<div class="notice info" style="margin-bottom:14px">复核通过并发布后，这套新食谱将正式替换该学生当前生效的每周食谱，其「饮食打卡」每日食谱推荐也会随之更新。</div>'+body,foot,true);
-}
-/* 学生端：新食谱预览弹窗（仅预览，不能自动生效，也不含审批按钮） */
-function planPreviewModal(){
-  const p=pendingPlanOf(user().id); if(!p) return;
-  const u=user(), prof=(u.profile)||{};
-  const dayNames=['周一','周二','周三','周四','周五','周六','周日'], meals=['早餐','午餐','晚餐'];
-  const an=planAnalysis(p,u), { dayKcals, avg, fit, avgNut, hits, uniq, target }=an;
-  const ok=(p.check||{}).result==='通过';
-  const metas=[['目标热量',target+' kcal','🥗'],['日均热量',avg+' kcal','🔥'],['达标天数',fit+' / 7 天','✓'],['日均蛋白',avgNut('protein')+' g','🥚'],
-    ['日均碳水',avgNut('carb')+' g','🍚'],['日均脂肪',avgNut('fat')+' g','🥑'],['菜品轮换',uniq+' 道 / 21 餐','🍽️'],['安全命中',hits.length+' 处','🛡️']];
-  const profileLine='<div class="rp-top">'+reviewLevelTag(p.reviewLevel)+'<span>第 '+(p.round||1)+' 套</span>'
-    +'<span>目标 <b>'+target+' kcal</b></span><span>过敏原：<b>'+((prof.allergy||[]).length?esc(prof.allergy.join('、')):'无')+'</b></span>'
-    +'<span>忌口：<b>'+((prof.avoid||[]).length?esc(prof.avoid.join('、')):'无')+'</b></span>'
-    +'<span>生成于 '+esc(p.check&&p.check.time||p.createdAt)+'</span></div>';
-  const table='<div class="tbl-wrap"><table class="rp-tbl"><thead><tr><th>日期</th><th>早餐</th><th>午餐</th><th>晚餐</th><th>当日热量</th></tr></thead><tbody>'
-    +p.days.map((day,i)=>'<tr><td><b>'+dayNames[i]+'</b><span class="sub">'+esc(day.date.slice(5))+'</span></td>'
-      +meals.map(m=>{const d=dishById(day.meals[m]);return '<td>'+(d?'<b>'+esc(d.name)+'</b><span class="sub">'+d.kcal+' kcal · 蛋白 '+d.protein+'g / 碳水 '+d.carb+'g / 脂肪 '+d.fat+'g'+((d.allergens||[]).length?' · 含'+esc(d.allergens.join('、')):'')+'</span>':'—')+'</td>';}).join('')
-      +'<td><b>'+dayKcals[i]+'</b> kcal</td></tr>').join('')+'</tbody></table></div>';
-  const body='<div class="notice warn" style="margin-bottom:14px">👀 这是你的<b>新食谱预览（尚未生效）</b>：需经营养师复核通过并发布后，才会替换当前每周食谱与每日食谱。你也可以点「再换一套预览」重新生成，当前生效食谱不受影响。</div>'
-    +profileLine
-    +'<div class="rp-metrics">'+metas.map(x=>'<div class="rp-metric"><span>'+x[2]+' '+x[0]+'</span><b>'+esc(x[1])+'</b></div>').join('')+'</div>'
-    +'<div class="rp-sec-t">详细营养分析 <span class="assist-badge '+(ok?'ok':'warn')+'">'+(ok?'✓ 全部核验通过':'⚠ 建议留意')+'</span></div>'
-    +'<div class="rp-analysis">'+an.lines.map(x=>'<div class="rp-line'+(x.indexOf('⚠')===0?' warn':'')+'">'+esc(x)+'</div>').join('')+'</div>'
-    +'<div class="rp-sec-t">审核分级说明</div><div class="notice info">'+esc((p.reviewReasons||[]).join('；'))+'</div>'
-    +'<div class="rp-sec-t">七日三餐明细（预览）</div>'+table;
-  const foot='<button class="btn gray" data-act="modal-close">关闭预览</button><button class="btn" data-act="gen-week">↻ 再换一套预览</button><button class="btn r" data-act="plan-cancel">取消更换食谱</button>';
-  modal('新食谱预览 · 待营养师复核 · '+p.range,body,foot,true);
+    +'<button class="btn" data-act="plan-pass" data-id="'+p.id+'">确认通过食谱</button>';
+  modal('食谱人工复核 · '+(st?st.name:'学生')+' · '+p.range,body,foot,true);
 }
 function nutritionistPage(page){
   const pendingDishes=DB.dishes.filter(d=>d.status==='待审核');
   const allPlans=Object.values(DB.plans);
-  const allDrafts=Object.values(DB.pendingPlans||{});
   switch(page){
     case 'nhome':
       return head('工作台','营养数据、食谱审批与规则配置')+
-        '<div class="grid g4">'+statCard('待审菜品',pendingDishes.length,'营养数据待核对','🍽️')+statCard('待复核食谱',allDrafts.length,'学生换食谱待复核发布','⏳')+statCard('已发布食谱',allPlans.length,'复核通过后生效','▦')+statCard('已发布规则',DB.rules.filter(r=>r.status==='已发布').length,'忌口与目标规则','⚙️')+'</div>'+
-        '<div class="card"><div class="card-h"><h3>待办事项</h3></div><div class="tbl-wrap"><table><thead><tr><th>事项</th><th>数量</th><th>操作</th></tr></thead><tbody><tr><td>待审核菜品营养数据</td><td>'+pendingDishes.length+'</td><td><button class="btn sm" data-act="nav" data-page="nutritionAudit">去处理</button></td></tr><tr><td>待复核并发布周食谱</td><td>'+allDrafts.length+'</td><td><button class="btn sm" data-act="nav" data-page="recipeAudit">去复核</button></td></tr><tr><td>营养目标草案</td><td>'+DB.rules.filter(r=>r.status==='草案').length+'</td><td><button class="btn gray sm" data-act="nav" data-page="rules">查看规则</button></td></tr></tbody></table></div></div>';
+        '<div class="grid g4">'+statCard('待审菜品',pendingDishes.length,'营养数据待核对','🍽️')+statCard('待复核食谱',allPlans.filter(p=>p.status==='待审批'||(p.reviewLevel==='L1_抽检'&&!p.sampleDone)).length,'L1 抽检 + L2 高危','⏳')+statCard('已核验食谱',allPlans.filter(p=>p.check).length,'自动生成并落实','▦')+statCard('已发布规则',DB.rules.filter(r=>r.status==='已发布').length,'忌口与目标规则','⚙️')+'</div>'+
+        '<div class="card"><div class="card-h"><h3>待办事项</h3></div><div class="tbl-wrap"><table><thead><tr><th>事项</th><th>数量</th><th>操作</th></tr></thead><tbody><tr><td>待审核菜品营养数据</td><td>'+pendingDishes.length+'</td><td><button class="btn sm" data-act="nav" data-page="nutritionAudit">去处理</button></td></tr><tr><td>待人工复核周食谱</td><td>'+allPlans.filter(p=>p.status==='待审批'||(p.reviewLevel==='L1_抽检'&&!p.sampleDone)).length+'</td><td><button class="btn sm" data-act="nav" data-page="recipeAudit">去复核</button></td></tr><tr><td>营养目标草案</td><td>'+DB.rules.filter(r=>r.status==='草案').length+'</td><td><button class="btn gray sm" data-act="nav" data-page="rules">查看规则</button></td></tr></tbody></table></div></div>';
     case 'nutritionAudit':
       return head('营养数据审核','审核商家提交的菜品营养信息')+
         (pendingDishes.length?dishTable(pendingDishes,'nutritionist'):'<div class="card"><div class="empty"><div class="e-ic">✅</div>暂无待审核菜品</div></div>');
     case 'recipeAudit': {
       const pol=DB.config.reviewPolicy||{};
-      const queue=allDrafts;
-      const filed=allPlans;
+      const queue=allPlans.filter(p=>p.status==='待审批'||(p.reviewLevel==='L1_抽检'&&!p.sampleDone));
+      const filed=allPlans.filter(p=>!queue.includes(p));
       const highRiskStudents=DB.users.filter(u=>u.role==='student'&&(u.profile||{}).allergy&&(u.profile.allergy||[]).some(a=>(pol.highRiskAllergens||[]).includes(a))).length;
       const assistOk=queue.filter(p=>(p.check||{}).result==='通过'), assistWarn=queue.length-assistOk.length;
       const assistBar=queue.length
         ? '<div class="assist-bar"><div class="ab-txt"><b>✨ 一键辅助复核</b>：系统已按过敏原、三餐齐备、热量配额、菜品丰富度完成预审，'
           +'<b>'+assistOk.length+' 份建议通过</b>'+(assistWarn?'，'+assistWarn+' 份需人工留意':'，全部可一键确认')
-          +'<div class="ab-sub">营养师扫一眼建议即可批量确认发布，无需逐份点击；有疑问的份可单独驳回或让学生「换一套」重生成。</div></div>'
-          +(assistOk.length?'<button class="btn" data-act="assist-pass-all">一键通过并发布（'+assistOk.length+' 份）</button>':'')
+          +'<div class="ab-sub">营养师扫一眼建议即可批量确认，无需逐份点击；有疑问的份可单独驳回或让学生「换一套」重生成。</div></div>'
+          +(assistOk.length?'<button class="btn" data-act="assist-pass-all">一键确认通过（'+assistOk.length+' 份）</button>':'')
           +'</div>' : '';
-      const queueCard='<div class="card" style="margin-bottom:16px"><div class="card-h"><h3>待复核并发布队列（学生新食谱预览）</h3><span class="canteen-count">'+queue.length+' 份</span></div>'+
+      const queueCard='<div class="card" style="margin-bottom:16px"><div class="card-h"><h3>待人工处理队列</h3><span class="canteen-count">'+queue.length+' 份</span></div>'+
         (queue.length?'<div class="tbl-wrap"><table><thead><tr><th>学生 / 周期</th><th>审核级别</th><th>转人工原因</th><th>系统预审建议</th><th>核验结果</th><th>操作</th></tr></thead><tbody>'+queue.map(p=>{
           const st=DB.users.find(u=>u.id===p.userId), ar=p.check||{}, ok=ar.result==='通过';
-          return '<tr class="review-row" data-act="review-plan" data-id="'+p.id+'"><td><b>'+esc(st?st.name:'学生')+'</b><span class="sub">'+esc(p.range)+' · 第 '+(p.round||1)+' 套 · 点击查看详细食谱</span></td><td>'+reviewLevelTag(p.reviewLevel)+'</td><td style="max-width:250px">'+esc((p.reviewReasons||[]).join('；'))+'</td><td><span class="assist-badge '+(ok?'ok':'warn')+'">'+(ok?'✓ 建议通过':'⚠ 建议调整')+'</span></td><td>'+statusTag(ar.result||'通过')+'</td><td><button class="btn sm" data-act="plan-pass" data-id="'+p.id+'">通过并发布</button> <button class="btn gray sm" data-act="plan-reject" data-id="'+p.id+'">驳回</button></td></tr>';
-        }).join('')+'</tbody></table></div>':'<div class="empty"><div class="e-ic">✅</div>暂无待复核发布的新食谱预览</div>')+'</div>';
-      const filedCard=filed.length?'<div class="grid g2">'+filed.map(p=>{const st=DB.users.find(u=>u.id===p.userId), ar=p.check||{};return '<div class="card"><div class="card-h"><h3>'+esc(st?st.name:'学生')+' · 第 '+(p.round||1)+' 套食谱（已生效）</h3>'+reviewLevelTag(p.reviewLevel)+'</div><div style="font-size:12.5px;color:var(--muted)">'+p.range+' · 核验于 '+esc(ar.time||p.createdAt)+' · 发布：'+esc(p.approver||'系统自动核验')+'</div><div style="margin-top:12px">'+['早餐','午餐','晚餐'].map(m=>'<div style="font-size:12.5px;margin-bottom:6px"><b>'+m+'：</b>'+p.days.slice(0,3).map(d=>{const x=dishById(d.meals[m]);return x?esc(x.name):'—';}).join(' / ')+'</div>').join('')+'</div><div class="chk-pts" style="margin-top:10px">'+(ar.points||[]).map(x=>'<div class="chk-pt">'+esc(x)+'</div>').join('')+'</div></div>';}).join('')+'</div>':'<div class="card"><div class="empty"><div class="e-ic">▦</div>暂无已发布生效食谱</div></div>';
-      return head('周食谱复核与发布','学生换食谱先出预览，营养师复核通过并发布后生效')+
-        '<div class="grid g4">'+statCard('待复核发布',queue.length,'学生新食谱预览','⏳')+statCard('已发布生效',filed.length,'复核通过后替换学生食谱','✓')+statCard('高风险档案',highRiskStudents,'命中高危过敏原学生','⚠')+statCard('已发布规则',DB.rules.filter(r=>r.status==='已发布').length,'忌口与目标规则','⚙️')+'</div>'+
+          return '<tr class="review-row" data-act="review-plan" data-id="'+p.id+'"><td><b>'+esc(st?st.name:'学生')+'</b><span class="sub">'+esc(p.range)+' · 第 '+(p.round||1)+' 套 · 点击查看详细食谱</span></td><td>'+reviewLevelTag(p.reviewLevel)+'</td><td style="max-width:250px">'+esc((p.reviewReasons||[]).join('；'))+'</td><td><span class="assist-badge '+(ok?'ok':'warn')+'">'+(ok?'✓ 建议通过':'⚠ 建议调整')+'</span></td><td>'+statusTag(ar.result||'通过')+'</td><td><button class="btn sm" data-act="plan-pass" data-id="'+p.id+'">确认通过</button> <button class="btn gray sm" data-act="plan-reject" data-id="'+p.id+'">驳回</button></td></tr>';
+        }).join('')+'</tbody></table></div>':'<div class="empty"><div class="e-ic">✅</div>暂无待人工处理食谱，系统自动核验已覆盖全部常规请求</div>')+'</div>';
+      const filedCard=filed.length?'<div class="grid g2">'+filed.map(p=>{const st=DB.users.find(u=>u.id===p.userId), ar=p.check||{};return '<div class="card"><div class="card-h"><h3>'+esc(st?st.name:'学生')+' · 第 '+(p.round||1)+' 套食谱</h3>'+reviewLevelTag(p.reviewLevel)+'</div><div style="font-size:12.5px;color:var(--muted)">'+p.range+' · 核验于 '+esc(ar.time||p.createdAt)+' · 生效：'+esc(p.approver||'系统自动核验')+'</div><div style="margin-top:12px">'+['早餐','午餐','晚餐'].map(m=>'<div style="font-size:12.5px;margin-bottom:6px"><b>'+m+'：</b>'+p.days.slice(0,3).map(d=>{const x=dishById(d.meals[m]);return x?esc(x.name):'—';}).join(' / ')+'</div>').join('')+'</div><div class="chk-pts" style="margin-top:10px">'+(ar.points||[]).map(x=>'<div class="chk-pt">'+esc(x)+'</div>').join('')+'</div></div>';}).join('')+'</div>':'<div class="card"><div class="empty"><div class="e-ic">▦</div>暂无已备案食谱</div></div>';
+      return head('周食谱分层审核','系统预审给建议，营养师一键确认即可')+
+        '<div class="grid g4">'+statCard('待人工处理',queue.length,'L1 抽检 + L2 高危复核','⏳')+statCard('L0 自动生效',allPlans.filter(p=>p.reviewLevel==='L0_自动通过').length,'规则核验通过即落实','✓')+statCard('L1 / L2 占比',allPlans.length?Math.round(queue.length/allPlans.length*100)+'%':'0%','人工介入比例','📊')+statCard('高风险档案',highRiskStudents,'命中高危过敏原学生','⚠')+'</div>'+
         assistBar+queueCard+filedCard;
     }
     case 'rules':
@@ -1112,8 +1064,8 @@ function adminPage(page){
       const days=Array.from({length:7},(_,i)=>dateStr(i-6));
       const vals=days.map(d=>DB.orders.filter(o=>o.createdAt.slice(0,10)===d).reduce((s,o)=>s+o.total,0));
       return head('运营看板','系统整体运行概览与待办分流')+
-        '<div class="grid g4">'+statCard('注册用户',DB.users.length,'学生 / 商家 / 营养师 / 管理员','👥')+statCard('菜品总数',DB.dishes.length,'含待审核 '+pending+' 道','🍽️')+statCard('订单总数',DB.orders.length,'累计模拟订单','🛒')+statCard('待处理事项',pending+Object.values(DB.pendingPlans||{}).length,'菜品与食谱审核','⏳')+'</div>'+
-        '<div class="grid g2"><div class="card"><div class="card-h"><h3>近七日订单金额</h3></div>'+chartBars(vals,days.map(d=>d.slice(5)))+'</div><div class="card"><div class="card-h"><h3>待办事项</h3></div><div class="tbl-wrap"><table><thead><tr><th>待办</th><th>数量</th><th>操作</th></tr></thead><tbody><tr><td>待审核菜品</td><td>'+pending+'</td><td><button class="btn sm" data-act="nav" data-page="dishAdmin">处理</button></td></tr><tr><td>待复核食谱预览</td><td>'+Object.values(DB.pendingPlans||{}).length+'</td><td><button class="btn gray sm" data-act="switch-role" data-role="nutritionist">去复核</button></td></tr><tr><td>规则草案</td><td>'+DB.rules.filter(r=>r.status==='草案').length+'</td><td><button class="btn gray sm" data-act="nav" data-page="config">配置</button></td></tr></tbody></table></div></div></div>'+
+        '<div class="grid g4">'+statCard('注册用户',DB.users.length,'学生 / 商家 / 营养师 / 管理员','👥')+statCard('菜品总数',DB.dishes.length,'含待审核 '+pending+' 道','🍽️')+statCard('订单总数',DB.orders.length,'累计模拟订单','🛒')+statCard('待处理事项',pending+Object.values(DB.plans).filter(p=>p.status==='待审批').length,'菜品与食谱审核','⏳')+'</div>'+
+        '<div class="grid g2"><div class="card"><div class="card-h"><h3>近七日订单金额</h3></div>'+chartBars(vals,days.map(d=>d.slice(5)))+'</div><div class="card"><div class="card-h"><h3>待办事项</h3></div><div class="tbl-wrap"><table><thead><tr><th>待办</th><th>数量</th><th>操作</th></tr></thead><tbody><tr><td>待审核菜品</td><td>'+pending+'</td><td><button class="btn sm" data-act="nav" data-page="dishAdmin">处理</button></td></tr><tr><td>待审批食谱</td><td>'+Object.values(DB.plans).filter(p=>p.status==='待审批').length+'</td><td><button class="btn gray sm" data-act="nav" data-page="orderStat">查看</button></td></tr><tr><td>规则草案</td><td>'+DB.rules.filter(r=>r.status==='草案').length+'</td><td><button class="btn gray sm" data-act="nav" data-page="config">配置</button></td></tr></tbody></table></div></div></div>'+
         '<div class="card"><div class="card-h"><h3>最近操作日志</h3></div><div class="tbl-wrap"><table><thead><tr><th>时间</th><th>操作人</th><th>操作</th><th>对象</th></tr></thead><tbody>'+DB.logs.slice(0,5).map(l=>'<tr><td>'+l.time+'</td><td>'+esc(l.actor)+'</td><td>'+esc(l.action)+'</td><td>'+esc(l.target)+'</td></tr>').join('')+'</tbody></table></div></div>';
     }
     case 'dishAdmin':
@@ -1122,8 +1074,8 @@ function adminPage(page){
         dishTable(DB.dishes.filter(d=>UI.dishFilter==='全部'||d.status===UI.dishFilter),'admin');
     case 'userAdmin':
       return head('用户管理','管理账号角色与启用状态')+
-        '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>姓名</th><th>账号</th><th>角色</th><th>状态</th><th>操作</th></tr></thead><tbody>'+DB.users.map(x=>'<tr><td><b>'+esc(x.name)+'</b></td><td>'+esc(x.account)+'</td><td><select class="input" style="width:130px;padding:6px 8px" data-act="user-role" data-id="'+x.id+'"'+(x.role==='admin'?' disabled title="系统仅保留一个管理员账号"':'')+'>'+Object.keys(ROLE_LABEL).filter(r=>r!=='admin'||x.role==='admin').map(r=>'<option value="'+r+'" '+(x.role===r?'selected':'')+'>'+ROLE_LABEL[r]+'</option>').join('')+'</select></td><td>'+statusTag(x.status)+'</td><td><button class="btn gray sm" data-act="user-toggle" data-id="'+x.id+'">'+(x.status==='正常'?'停用':'启用')+'</button></td></tr>').join('')+'</tbody></table></div></div>'+
-        '<div class="notice warn" style="margin-top:14px">系统仅保留 1 个管理员账号（admin01），管理员角色不可新增或变更；其余账号可在学生 / 商家 / 营养师之间调整，修改当前登录用户角色后自动跳转到对应首页。</div>';
+        '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>姓名</th><th>账号</th><th>角色</th><th>状态</th><th>操作</th></tr></thead><tbody>'+DB.users.map(x=>'<tr><td><b>'+esc(x.name)+'</b></td><td>'+esc(x.account)+'</td><td><select class="input" style="width:130px;padding:6px 8px" data-act="user-role" data-id="'+x.id+'"'+(x.id==='a1'?' disabled title="内置管理员 admin01，角色已锁定"':'')+'>'+Object.keys(ROLE_LABEL).map(r=>'<option value="'+r+'" '+(x.role===r?'selected':'')+'>'+ROLE_LABEL[r]+'</option>').join('')+'</select></td><td>'+statusTag(x.status)+'</td><td>'+(x.id==='a1'?'<button class="btn gray sm" disabled title="内置管理员不可停用">停用</button>':'<button class="btn gray sm" data-act="user-toggle" data-id="'+x.id+'">'+(x.status==='正常'?'停用':'启用')+'</button>')+'</td></tr>').join('')+'</tbody></table></div></div>'+
+        '<div class="notice warn" style="margin-top:14px">四种角色（学生 / 商家 / 营养师 / 管理员）均可注册并登录；内置管理员 admin01 的角色与状态已锁定，不可修改、不可停用；其余账号可在四种角色间调整，修改当前登录用户角色后自动跳转到对应首页。</div>';
     case 'studentArchive':{
       const ss=DB.users.filter(x=>x.role==='student');
       const filled=ss.filter(x=>x.profile&&x.profile.target).length;
@@ -1385,29 +1337,19 @@ function handle(a,el,ev){
       u.profile=u.profile||{}; u.profile.disliked=u.profile.disliked||[];
       const i=u.profile.disliked.indexOf(did), add=i<0;
       if(add) u.profile.disliked.push(did); else u.profile.disliked.splice(i,1);
-      if(DB.plans[u.id]||pendingPlanOf(u.id)) regeneratePlan(u);
+      if(DB.plans[u.id]) regeneratePlan(u);
       const dd=dishById(did); saveDB(); log(add?'加入不吃的菜品':'移出不吃的菜品',dd?dd.name:did);
-      toast(add?'已标记不喜欢，推荐已避开，并生成新食谱预览待复核':'已取消不喜欢，推荐已恢复，并生成新食谱预览待复核','ok'); render(); break;
+      toast(add?'已标记不喜欢，推荐与周食谱同步避开':'已取消不喜欢，推荐与周食谱已恢复','ok'); render(); break;
     }
     case 'dislike-del': {
       const u=user(); u.profile.disliked=(u.profile.disliked||[]).filter(x=>x!==id);
-      if(DB.plans[u.id]||pendingPlanOf(u.id)) regeneratePlan(u);
-      saveDB(); log('移出不吃的菜品',id); toast('已移出清单，并生成新食谱预览待复核','ok'); render(); break;
+      if(DB.plans[u.id]) regeneratePlan(u);
+      saveDB(); log('移出不吃的菜品',id); toast('已移出清单，并重新生成食谱','ok'); render(); break;
     }
     case 'gen-week': {
-      const u=user(); const draft=regeneratePlan(u);
-      log('生成新食谱预览',u.name+' · 第 '+draft.round+' 套 · '+draft.reviewLevel+' · '+draft.check.result);
-      saveDB(); render(); planPreviewModal();
-      toast('已生成新食谱预览（第 '+draft.round+' 套），经营养师复核发布后才会替换每日食谱','ok'); break;
-    }
-    case 'plan-preview': { planPreviewModal(); break; }
-    case 'plan-cancel': {
-      const u=user(), draft=pendingPlanOf(u.id);
-      if(!draft){ toast('当前没有待复核的食谱预览','bad'); break; }
-      delete (DB.pendingPlans||{})[u.id];
-      closeModal();
-      log('取消更换食谱',u.name+' · 第 '+(draft.round||1)+' 套预览已撤销，当前生效食谱不变');
-      saveDB(); render(); toast('已取消本次更换，当前生效食谱保持不变','ok'); break;
+      const u=user(); const plan=regeneratePlan(u);
+      log('生成并核验周食谱',u.name+' · 第 '+plan.round+' 套 · '+plan.reviewLevel+' · '+plan.check.result);
+      saveDB(); toast(plan.status==='待审批'?'已生成食谱，命中高风险规则，等待营养师复核':'已生成并核验新一周食谱（'+plan.reviewLevel+' 第 '+plan.round+' 套）','ok'); render(); break;
     }
     case 'checkin-add': {
       const d=dishById(val('ck-dish')); if(!d){ toast('请选择菜品','bad'); break; }
@@ -1534,32 +1476,21 @@ function handle(a,el,ev){
       saveDB(); toast(d.name+' 已'+d.status,'ok'); render(); break;
     }
     case 'assist-pass-all': {
-      const list=Object.values(DB.pendingPlans||{}).filter(p=>(p.check||{}).result==='通过');
-      if(!list.length){ toast('没有可一键确认发布的食谱','bad'); break; }
+      const list=Object.values(DB.plans).filter(p=>(p.status==='待审批'||(p.reviewLevel==='L1_抽检'&&!p.sampleDone))&&(p.check||{}).result==='通过');
+      if(!list.length){ toast('没有可一键确认的食谱','bad'); break; }
       list.forEach(p=>{
-        publishPlanDraft(p,user().name+'（辅助复核）');
-        notify(p.userId,'食谱复核结果',p.range+' 已通过营养师复核并发布，你的每周食谱与每日食谱已更新');
+        p.status='已通过'; p.approver=user().name+'（辅助复核）'; p.sampleDone=true;
+        notify(p.userId,'食谱复核结果',p.range+' 已通过（营养师一键确认）');
       });
-      log('一键复核通过并发布食谱','共 '+list.length+' 份 · '+list.map(p=>p.range).slice(0,3).join('、'));
-      saveDB(); toast('已一键通过并发布 '+list.length+' 份食谱','ok'); render(); break;
+      log('一键辅助复核通过食谱','共 '+list.length+' 份 · '+list.map(p=>p.range).slice(0,3).join('、'));
+      saveDB(); toast('已一键确认通过 '+list.length+' 份食谱','ok'); render(); break;
     }
     case 'review-plan': reviewPlanModal(id); break;
     case 'plan-pass': case 'plan-reject': {
       closeModal();
-      const p=Object.values(DB.pendingPlans||{}).find(x=>x.id===id); if(!p) break;
-      if(a==='plan-pass'){
-        publishPlanDraft(p,user().name);
-        log('复核通过并发布食谱',p.range+'（'+p.reviewLevel+'）');
-        notify(p.userId,'食谱复核结果',p.range+' 已通过营养师复核并发布，你的每周食谱与每日食谱已更新');
-        toast('已复核通过并发布，学生每周食谱与每日食谱已更新','ok');
-      }else{
-        p.status='已驳回'; p.approver=user().name;
-        delete (DB.pendingPlans||{})[p.userId];
-        log('驳回食谱预览',p.range+'（'+p.reviewLevel+'）');
-        notify(p.userId,'食谱复核结果',p.range+' 的新食谱预览未通过复核，当前生效食谱保持不变，可再换一套');
-        toast('已驳回该食谱预览，学生当前生效食谱不变','ok');
-      }
-      saveDB(); render(); break;
+      const p=planById(id); if(!p) break;
+      p.status=a==='plan-pass'?'已通过':'已驳回'; p.approver=user().name; p.sampleDone=true;
+      log(a==='plan-pass'?'复核通过食谱':'驳回食谱',p.range+'（'+p.reviewLevel+'）'); notify(p.userId,'食谱复核结果',p.range+' '+p.status); saveDB(); toast('已'+p.status,'ok'); render(); break;
     }
     case 'rule-open': ruleModal(); break;
     case 'rule-add': {
@@ -1580,13 +1511,12 @@ function handle(a,el,ev){
     /* 管理员 */
     case 'user-role': {
       const x=DB.users.find(u=>u.id===id); if(!x) break;
-      if(x.role==='admin'){ toast('系统仅保留一个管理员账号，不能修改其角色','bad'); render(); break; }
-      if(el.value==='admin'){ toast('系统仅保留一个管理员账号，不能新增管理员','bad'); render(); break; }
+      if(x.id==='a1'){ toast('内置管理员 admin01 的角色已锁定，不能修改','bad'); render(); break; }
       x.role=el.value; log('修改用户角色',x.name+' → '+ROLE_LABEL[x.role]); saveDB(); toast('角色已更新','ok');
       if(id===DB.currentUserId){ location.hash='#/'+x.role+'/'+NAV[x.role][0][0]; render(); } else render();
       break;
     }
-    case 'user-toggle': { const x=DB.users.find(u=>u.id===id); if(!x) break; x.status=x.status==='正常'?'已停用':'正常'; log(x.status==='正常'?'启用账号':'停用账号',x.name); saveDB(); render(); break; }
+    case 'user-toggle': { const x=DB.users.find(u=>u.id===id); if(!x) break; if(x.id==='a1'){ toast('内置管理员 admin01 不可停用','bad'); break; } x.status=x.status==='正常'?'已停用':'正常'; log(x.status==='正常'?'启用账号':'停用账号',x.name); saveDB(); render(); break; }
     case 'config-save': {
       const c=DB.config;
       c.recoCount=+val('cfg-count')||12; c.defaultTarget=+val('cfg-target')||1800;
@@ -1594,7 +1524,7 @@ function handle(a,el,ev){
       log('修改系统配置','推荐参数与营养配额'); saveDB(); toast('配置已保存','ok'); render(); break;
     }
     case 'reset-ask': confirmModal('重置演示数据','将清空所有本地修改并恢复到初始演示数据，此操作不可撤销。','reset-data','yes'); break;
-    case 'reset-data': { localStorage.removeItem(KEY); DB=clone(SEED); DB.config.reviewPolicy=Object.assign({},DEFAULT_REVIEW_POLICY); DB.pendingPlans={}; DB.currentUserId='a1'; saveDB(); closeModal(); location.hash='#/admin/dashboard'; render(); toast('已恢复初始演示数据','ok'); break; }
+    case 'reset-data': { localStorage.removeItem(KEY); DB=clone(SEED); DB.config.reviewPolicy=Object.assign({},DEFAULT_REVIEW_POLICY); DB.currentUserId='a1'; saveDB(); closeModal(); location.hash='#/admin/dashboard'; render(); toast('已恢复初始演示数据','ok'); break; }
     case 'export-log': {
       const rows=[['时间','操作人','操作','对象']].concat(DB.logs.map(l=>[l.time,l.actor,l.action,l.target]));
       const csv='\ufeff'+rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');

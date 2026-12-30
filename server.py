@@ -25,8 +25,8 @@ PORT = int(os.environ.get("PORT") or 8765)
 HOST = os.environ.get("HOST") or ("0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
 ITERATIONS = 200_000
 ACCOUNT_RE = re.compile(r"^[0-9A-Za-z]{6,20}$")
-# 开放注册的三类角色（管理员只保留 1 个预置账号，不开放注册）
-REGISTER_ROLES = {"student": ("同学", "s"), "merchant": ("商家", "m"), "nutritionist": ("营养师", "n")}
+# 开放注册的四类角色（学生 / 商家 / 营养师 / 管理员均可注册并登录）
+REGISTER_ROLES = {"student": ("同学", "s"), "merchant": ("商家", "m"), "nutritionist": ("营养师", "n"), "admin": ("管理员", "a")}
 LOCK = threading.Lock()
 
 mimetypes.add_type("text/css", ".css")
@@ -211,7 +211,7 @@ class Handler(BaseHTTPRequestHandler):
             pwd2 = str(data.get("confirm_password") or "")
             role = str(data.get("role") or "student").strip()
             if role not in REGISTER_ROLES:
-                self.send_json(400, {"ok": False, "error": "仅支持注册学生、商家或营养师账号，管理员不开放注册"})
+                self.send_json(400, {"ok": False, "error": "注册身份不正确，仅支持学生、商家、营养师或管理员"})
                 return
             if not ACCOUNT_RE.match(sid):
                 self.send_json(400, {"ok": False, "error": "账号需为 6~20 位数字或字母"})
